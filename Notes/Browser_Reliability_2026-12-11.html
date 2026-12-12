@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Bot browser: typing that survives a frozen server</title>
+<style>
+:root { --bg:#ffffff; --fg:#1d1f24; --muted:#5b6170; --line:#d9dce3; --card:#f5f6f9; --good:#1f8a4c; --bad:#c2410c; --info:#2f5fd0; --warn:#a16207; --grey:#8a90a0; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14161a; --fg:#e7e9ee; --muted:#a3a9b7; --line:#2f333c; --card:#1d2026; --good:#4ade80; --bad:#fb923c; --info:#7aa2ff; --warn:#facc15; --grey:#6b7280; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:28px 22px 60px; }
+h1 { font-size:1.6rem; margin:0 0 4px; } h2 { font-size:1.2rem; margin:34px 0 10px; border-bottom:1px solid var(--line); padding-bottom:4px; } h3 { font-size:1.02rem; margin:20px 0 6px; }
+.meta { color:var(--muted); font-size:.92rem; }
+.summary { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 20px; margin:18px 0; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:16px 0; }
+.kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+.kpi b { display:block; font-size:1.5rem; } .kpi span { color:var(--muted); font-size:.88rem; }
+table { border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:.93rem; }
+th, td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; } th { background:var(--card); }
+code { font-family:Consolas, "Cascadia Mono", monospace; font-size:.88em; background:var(--card); padding:1px 4px; border-radius:4px; }
+pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow-x:auto; font-size:.85rem; }
+svg { width:100%; height:auto; display:block; } svg text { fill:var(--fg); font-family:"Segoe UI", system-ui, sans-serif; } svg .muted { fill:var(--muted); }
+.good { color:var(--good); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+figure { margin:14px 0; } figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
+.legend span { display:inline-block; margin-right:14px; font-size:.85rem; color:var(--muted); } .legend i { display:inline-block; width:11px; height:11px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Core Bot browser: typing that survives a frozen server</h1>
+<div class="meta">11 December 2026 · branch <code>browser-reliability-laptop-prep</code> · patch <code>Native/Browser_Reliability.patch</code> (OpenMausBot commit <code>8ddc676</code>) against pinned source <code>551b3a8</code> · Markdown twin: <code>Browser_Reliability_2026-12-11.md</code></div>
+
+<div class="summary">
+<p><b>In plain words.</b> The browser panel kept stopping with “Browser input stopped because the browser is not keeping up with it” and lost what you typed. The browser was fine. The Core Bot server froze for 10 seconds or more several times an hour. While it was frozen, the panel held only 32 of your inputs; the next one made it give up and throw the rest away. On 11 December it threw away 262 inputs.</p>
+<p><b>The fix.</b> The panel now holds up to 512 inputs and sends them in order when the server wakes up. A real browser test froze the server for 11.2 seconds while 72 letters were typed: <span class="good">all 72 arrived, in order</span>. With the old limit the same test <span class="bad">delivered only the first letter</span>. Separately, one cause of the freezes, a slow search for engine programs, now takes 45 ms instead of 1717 ms.</p>
+<p><b>Still open.</b> Other freezes remain (a process sampler, slow disk calls on the USB drive). The panel rides them out now, but they still slow the server.</p>
+</div>
+
+<div class="kpis">
+<div class="kpi"><b>262</b><span>inputs thrown away on 11 Dec (old limit)</span></div>
+<div class="kpi"><b>32 → 512</b><span>inputs the panel holds while the server is frozen</span></div>
+<div class="kpi"><b>72 / 72</b><span>letters delivered through an 11.2 s freeze</span></div>
+<div class="kpi"><b>1717 → 45 ms</b><span>burst of engine program lookups</span></div>
+</div>
+
+<h2>What the panel did, before and after</h2>
+<figure>
+<svg viewBox="0 0 960 250" role="img" aria-label="Inputs queued during an 11 second freeze, old limit 32 versus new limit 512">
+  <text x="0" y="18" font-size="14" font-weight="600">Inputs waiting while the server is frozen (real test: 216 inputs for 72 letters)</text>
+  <line x1="110" y1="40" x2="110" y2="200" stroke="var(--line)"/>
+  <text x="0" y="85" font-size="13">Old, limit 32</text>
+  <rect x="110" y="66" width="20" height="30" fill="var(--bad)"/>
+  <rect x="130" y="66" width="0" height="30" fill="var(--bad)"/>
+  <text x="138" y="86" font-size="12">32 held, then input halts: the remaining 184 are dropped and only “a” reaches the page</text>
+  <text x="0" y="155" font-size="13">New, limit 512</text>
+  <rect x="110" y="136" width="135" height="30" fill="var(--good)"/>
+  <text x="253" y="156" font-size="12">216 held, sent in order after the freeze: all 72 letters reach the page</text>
+  <rect x="110" y="176" width="320" height="10" fill="none" stroke="var(--grey)" stroke-dasharray="4 3"/>
+  <text x="438" y="185" font-size="11" class="muted">room for 512</text>
+  <text x="110" y="222" font-size="11" class="muted">bar length is to scale: 1 px ≈ 1.6 inputs</text>
+</svg>
+<figcaption>From the real browser test in <code>scripts/testing/browser-input.e2e.test.ts</code>: fixed run passed in 21.7 s; control run with the old limit received <code>input:a</code>.</figcaption>
+</figure>
+
+<h2>Why the server froze</h2>
+<figure>
+<svg viewBox="0 0 960 170" role="img" aria-label="Timeline of 16 server freezes between 16:39 and 18:35">
+  <text x="0" y="18" font-size="14" font-weight="600">16 freezes of 10 s or more, 11 Dec, colored by what the server was doing</text>
+  <line x1="40" y1="90" x2="940" y2="90" stroke="var(--line)" stroke-width="2"/>
+  <!-- scale: 16:30 at x=40, 18:40 at x=940; 130 min over 900 px, 6.923 px per minute -->
+  <g font-size="11" class="muted">
+    <text x="40" y="125" class="muted">16:30</text><text x="248" y="125" class="muted">17:00</text><text x="455" y="125" class="muted">17:30</text><text x="663" y="125" class="muted">18:00</text><text x="871" y="125" class="muted">18:30</text>
+  </g>
+  <g>
+    <circle cx="102" cy="90" r="8" fill="var(--warn)"/>
+    <circle cx="135" cy="90" r="8" fill="var(--warn)"/>
+    <circle cx="287" cy="90" r="8" fill="var(--info)"/>
+    <circle cx="338" cy="90" r="8" fill="var(--warn)"/>
+    <circle cx="356" cy="90" r="9" fill="var(--bad)" stroke="var(--fg)" stroke-width="1.5"/>
+    <circle cx="388" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="424" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="435" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="444" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="455" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="496" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="510" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="520" cy="90" r="8" fill="var(--warn)"/>
+    <circle cx="532" cy="90" r="8" fill="var(--grey)"/>
+    <circle cx="742" cy="90" r="8" fill="var(--info)"/>
+    <circle cx="905" cy="90" r="8" fill="var(--warn)"/>
+  </g>
+  <text x="356" y="64" font-size="11" text-anchor="middle">17:15 PATH scan</text>
+  <text x="742" y="64" font-size="11" text-anchor="middle">18:11 process sampler</text>
+  <text x="287" y="64" font-size="11" text-anchor="middle">17:05 status read</text>
+</svg>
+<div class="legend"><span><i style="background:var(--bad)"></i>engine PATH scan (fixed)</span><span><i style="background:var(--info)"></i>other JavaScript (status read, process sampler)</span><span><i style="background:var(--warn)"></i>outside JavaScript (disk or process start)</span><span><i style="background:var(--grey)"></i>not profiled (hourly limit)</span></div>
+<figcaption>Source: <code>V:\Core_Bot_Trial_Data\perf-stalls.json</code>. Every freeze was detected at 10.0 to 10.9 s, so the real length is at least that.</figcaption>
+</figure>
+
+<table>
+<tr><th>Kind</th><th>Count</th><th>What was running</th></tr>
+<tr><td>Not profiled (hourly limit reached)</td><td>8</td><td>unknown</td></tr>
+<tr><td>Outside JavaScript</td><td>5</td><td>inside a system call such as a disk read or a process start</td></tr>
+<tr><td>Engine program lookup</td><td>1</td><td><code>findCliCandidates</code> then <code>existsSync</code>: the PATH scan this patch removes</td></tr>
+<tr><td>Engine status file read</td><td>1</td><td><code>heldSnapshot</code> then a synchronous <code>read</code></td></tr>
+<tr><td>Process sampler</td><td>1</td><td><code>sampleProcessTree</code> starting <code>powershell.exe</code></td></tr>
+</table>
+<p>Each disk check took 40 to 90 ms on this PC, where a fraction of a millisecond is normal. The bot's data folder is on <code>V:</code>, a virtual disk file stored on <code>F:</code>, a USB SSD formatted exFAT; at one freeze only 946 MB of memory was free.</p>
+
+<table>
+<tr><th>Fact</th><th>Value</th><th>Source</th></tr>
+<tr><td>Inputs thrown away, <code>queue_halted</code></td><td>262 (85, 62, 115)</td><td><code>V:\Core_Bot_Trial_Data\server.log</code> lines 648, 662, 664</td></tr>
+<tr><td>Inputs refused, <code>queue_full</code></td><td>5</td><td>same log, lines 647, 661, 663</td></tr>
+<tr><td>One typed letter</td><td>2 to 3 inputs</td><td>key down, text, key up</td></tr>
+</table>
+
+<h2>The engine lookup, before and after</h2>
+<figure>
+<svg viewBox="0 0 960 170" role="img" aria-label="Lookup burst time: 1717 ms before, 45 ms after cold, 6.9 ms after warm">
+  <text x="0" y="18" font-size="14" font-weight="600">Burst of engine program lookups on this PC (61 PATH folders, 11 extensions)</text>
+  <text x="0" y="57" font-size="13">Before</text><rect x="130" y="40" width="760" height="26" fill="var(--bad)"/><text x="898" y="58" font-size="12">1717 ms</text>
+  <text x="0" y="100" font-size="13">After, cold</text><rect x="130" y="83" width="20" height="26" fill="var(--good)"/><text x="158" y="101" font-size="12">45 ms</text>
+  <text x="0" y="143" font-size="13">After, warm</text><rect x="130" y="126" width="3" height="26" fill="var(--good)"/><text x="141" y="144" font-size="12">6.9 ms</text>
+</svg>
+<figcaption>Bars to scale. Old code: 671 stats per program (732 and 47 ms for a name on no folder; 253 for <code>whichWin("node.exe")</code>). New code: one listing per folder, shared for 2 s.</figcaption>
+</figure>
+
+<h2>The changes</h2>
+<h3>1. Panel queue, <code>src/lib/browser-stream-v1.ts</code></h3>
+<p><code>LIVE_QUEUE_LIMIT</code> is 512 (was 32). Keys keep their order, mouse moves still merge, each numbered request still runs once on the server, and a request that fails for good still halts input.</p>
+<h3>2. PATH folder listing, <code>server/env-path.ts</code></h3>
+<ul>
+<li><code>findCliCandidates</code> and <code>whichWin</code> read each PATH folder once and skip names it does not hold. A hit is still confirmed with a stat, so a deleted file is never returned.</li>
+<li>A listing lives 2 s on a monotonic clock; a clock set back cannot keep it alive. Install flows call <code>resetPathCache</code>, which clears it.</li>
+<li>Age, not modified time, because exFAT does not update a folder's modified time when a file is added.</li>
+<li>A folder that cannot be listed falls back to one stat per name; a missing folder lists as empty.</li>
+<li>Names compare case folded and Unicode normalized on every platform; on a case sensitive disk the stat decides.</li>
+</ul>
+
+<h2>Proof</h2>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>Real browser test: agent-browser 0.36.0-omb.1, Chrome 159, fixture server frozen with <code>NtSuspendProcess</code> for 11 s while 72 letters were typed</td><td class="good">Passed, 21.7 s. 216 inputs queued, slowest request 11 192 ms, all letters in order, no drops</td></tr>
+<tr><td>Same test with the old limit of 32 (control)</td><td class="bad">Failed like the bug: page got <code>a</code> instead of 72 letters</td></tr>
+<tr><td><code>server/env-path.test.ts</code></td><td>35 passed, 18 skipped (POSIX only on Windows)</td></tr>
+<tr><td>Queue, control, CLI probe, harness registry suites</td><td>192 passed, 27 skipped</td></tr>
+<tr><td>Independent review (Claude code reviewer agent), 10 files</td><td>Approve; 230 passed, 97 skipped. Medium finding (same scan in <code>whichWin</code>) and low findings fixed</td></tr>
+<tr><td>Typecheck</td><td>client clean; server clean for changed files (8 tar errors from shared <code>node_modules</code>)</td></tr>
+</table>
+<pre>$env:OMB_AGENT_BROWSER_PATH = '&lt;tools&gt;\agent-browser\0.36.0-omb.1\agent-browser.exe'
+$env:AGENT_BROWSER_EXECUTABLE_PATH = '&lt;chrome-159&gt;\chrome.exe'
+node_modules\.bin\vitest.cmd run scripts/testing/browser-input.e2e.test.ts -t "server freeze"</pre>
+
+<h2>Security</h2>
+<p>No new exposure. The client limit is not a trust boundary: the server still caps each request (64 events, 32 KB) and each viewer (32 pending actions), runs each numbered request once, and checks that the person holds the browser before each batch. The PATH change only reads names in folders already on PATH and runs nothing.</p>
+
+<h2>Known limits and next steps</h2>
+<ol>
+<li><b>Other freezes remain.</b> The process sampler starts <code>powershell.exe</code> on every check; one start froze the thread for 10.8 s. Reading the process table natively, or off the main thread, would remove it.</li>
+<li><b>Move the bot's data off the USB drive</b> to an internal NVMe NTFS drive. <code>C:</code> has only 11.6 GB free, so free space first.</li>
+<li><b>Old typing is replayed.</b> After a long freeze queued keys still reach the page, even if Enter changed it. The server still refuses input while the bot holds the browser.</li>
+</ol>
+
+<h2>Where it is applied</h2>
+<ul>
+<li><code>Native/Apply_Security_Overrides.py</code> applies <code>NATIVE_PATCHES</code> (<code>Tar_8_Migration.patch</code>, then <code>Browser_Reliability.patch</code>) to every new checkout, so a new setup such as the laptop gets the fix. Setup was failing there before this change: a Windows checkout turns <code>.patch</code> files into CRLF and <code>git apply</code> refused them; <code>.gitattributes</code> now keeps patches LF and the patch step normalizes line endings.</li>
+<li>Miku's running instance: applied to <code>OpenMausBot_Source</code> at 20:45; rebuild and restart run in the MIKU Bridge session.</li>
+</ul>
+</main>
+</body>
+</html>

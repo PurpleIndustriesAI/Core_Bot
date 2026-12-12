@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "source": "grok_bot",
+  "task_id": "EXAMPLE_001",
+  "conversation": "Owner supplied source conversation reference",
+  "goal": "Complete an existing authorized project task",
+  "completed": "Record only confirmed prior actions",
+  "remaining": "List pending work and acceptance checks",
+  "constraints": "No unapproved writes or account operations. Preserve existing source.",
+  "evidence": "Reference actual artifacts or commits. Do not include credentials."
+}

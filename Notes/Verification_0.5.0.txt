@@ -1,0 +1,12 @@
+Date: 2026-12-10
+Environment: Linux, Python 3.13.5, Node 22.16.0, Git 2.47.3.
+Python: python -W error::ResourceWarning -m unittest discover -s Tests -v
+Result: 190 tests, passed (181 previous, 9 new).
+JavaScript: node --check App/dist/index.mjs; node --test Tests/logic.test.mjs
+Result: 23 tests, passed.
+Native Python source syntax: 5 modules parsed, passed.
+Pinned Git blob verification: server/instance-fleets.ts c0fe1272a970716d4238cf75cfdc98266c0b603b; src/lib/brand.ts 3e6560fec282dcdd7136ccde57a91a43378c3221. Both exact and transformed successfully.
+Native ACP fake model fixture: text reply, cancellation, wrong session refusal, image/tool refusal and notification guard passed.
+Task handoff: duplicate replay, changed content conflict, approval gates and invalid input passed on POSIX fixture.
+Direct upstream Git fetch: DNS resolution failure.
+Full upstream source not acquired. Node 24 required upstream. No native build, Windows acceptance, real Basalt inference, live cursor, Grok or ChatGPT transfer verified.

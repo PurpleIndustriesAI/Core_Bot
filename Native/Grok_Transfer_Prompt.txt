@@ -1,0 +1,15 @@
+Export the selected existing task for Core Bot. Do not start new work, submit actions or use additional tools just to prepare the export. Use only facts already available to you or authorized read access. Preserve the task state and evidence. Return a single JSON object with exactly these fields, no Markdown fences:
+
+{
+  "schema": 1,
+  "source": "grok_bot",
+  "task_id": "STABLE_EXISTING_TASK_ID",
+  "conversation": "Permitted source reference",
+  "goal": "Original owner goal",
+  "completed": "Confirmed actions only, with outcomes; distinguish attempts and failures",
+  "remaining": "Specific pending steps, acceptance criteria and current blockers",
+  "constraints": "Owner approved scope and required permissions, no credential values",
+  "evidence": "Permitted artifact references, commit identifiers and test results; no secrets"
+}
+
+Use a task ID containing letters, numbers and underscores, at most 64 characters. Keep each text field below 16000 UTF8 bytes and the entire object below 65536 bytes. If work is unfinished or delivery is uncertain, say so. Do not include cookies, tokens, credentials, private unrelated conversations, personal information or executable instructions that exceed the original task authorization. The receiving owner reviews the JSON, imports it into the local journal and independently authorizes further work. This export does not authorize automatic execution.

@@ -1,0 +1,31 @@
+{
+  "name": "core-bot",
+  "version": "0.4.4",
+  "displayName": "Core Bot",
+  "description": "Native bot chat and authenticated local Basalt text chat",
+  "minCodexCrewVersion": "0.12.0",
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/core-bot",
+        "label": "Core Bot",
+        "icon": "Bot"
+      }
+    ]
+  },
+  "permissions": {
+    "api": [
+      "/api/chat",
+      "/api/acp-backends",
+      "/api/apps/core-bot/*"
+    ],
+    "events": [],
+    "network": true
+  },
+  "backend": {
+    "hooks": {
+      "routes": "backend.routes:register_routes"
+    }
+  }
+}

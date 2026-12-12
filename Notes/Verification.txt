@@ -1,0 +1,7 @@
+Core Bot 0.4.4 development candidate, December 10, 2026
+Baseline 0.4.3: 165 Python and 20 JavaScript tests passed.
+Updated: 181 Python and 23 JavaScript tests passed, 204 total.
+Four additional isolated Linux loopback acceptance assertions passed.
+Python 3.13.5, Node 22.16.0, existing aiohttp.
+No real Basalt inference, Windows ACL or UI, native Command Core host, live cursor, Auth Sentinel, ChatGPT Classic artifact transfer or RAC tested.
+See Release_0.4.4.md and adjacent logs. No remote publication.

@@ -1,0 +1,30 @@
+--- a/scripts/mascot-bodies/builders.ts
++++ b/scripts/mascot-bodies/builders.ts
+@@ -255,2 +255,3 @@
+   { id: "hexagon", name: "Hexagon", d: buildPolygon(196, 196, 6, 0.12), viewBox: [0, 0, 200, 200] },
++  { id: "pentagon", name: "Pentagon", d: buildPolygon(196, 196, 5, 0.12), viewBox: [0, 0, 200, 200] },
+   { id: "diamond", name: "Diamond", d: buildPolygon(196, 196, 4, 0.12), viewBox: [0, 0, 200, 200] },
+--- a/packages/phone-protocol/src/mascot-bodies.ts
++++ b/packages/phone-protocol/src/mascot-bodies.ts
+@@ -17,3 +17,3 @@
+ /** Every selectable body id, in the order the picker shows them. */
+-export const MASCOT_BODY_IDS = ["cursor", "blob", "circle", "squircle", "capsule", "drop", "shield", "hexagon", "diamond", "star"] as const;
++export const MASCOT_BODY_IDS = ["cursor", "blob", "circle", "squircle", "capsule", "drop", "shield", "hexagon", "pentagon", "diamond", "star"] as const;
+ 
+@@ -105,2 +105,10 @@
+   },
++  pentagon: {
++    id: "pentagon",
++    name: "Pentagon",
++    fit: "translate(-10.4075 -0.0063) scale(1.24678)",
++    body: "<path fill=\"{{GRADIENT}}\" d=\"M94.40779 6.06298C98.13593 3.35433 101.86407 3.35433 105.59221 6.06298C132.93192 25.92644 160.27162 45.7899 187.61133 65.65335C191.33947 68.36201 192.49153 71.90768 191.0675 76.29037C180.62467 108.43012 170.18183 140.56988 159.73899 172.70963C158.31497 177.09232 155.29884 179.28367 150.6906 179.28367C116.89687 179.28367 83.10313 179.28367 49.3094 179.28367C44.70116 179.28367 41.68503 177.09232 40.26101 172.70963C29.81817 140.56988 19.37533 108.43012 8.9325 76.29037C7.50847 71.90768 8.66053 68.36201 12.38867 65.65335C39.72838 45.7899 67.06808 25.92644 94.40779 6.06298Z\"/>",
++    clip: "<path d=\"M94.40779 6.06298C98.13593 3.35433 101.86407 3.35433 105.59221 6.06298C132.93192 25.92644 160.27162 45.7899 187.61133 65.65335C191.33947 68.36201 192.49153 71.90768 191.0675 76.29037C180.62467 108.43012 170.18183 140.56988 159.73899 172.70963C158.31497 177.09232 155.29884 179.28367 150.6906 179.28367C116.89687 179.28367 83.10313 179.28367 49.3094 179.28367C44.70116 179.28367 41.68503 177.09232 40.26101 172.70963C29.81817 140.56988 19.37533 108.43012 8.9325 76.29037C7.50847 71.90768 8.66053 68.36201 12.38867 65.65335C39.72838 45.7899 67.06808 25.92644 94.40779 6.06298Z\"/>",
++    anchor: { x: 114.59, y: 124.54, scale: 1.11 },
++  },
+   diamond: {
+--- a/packages/phone-protocol/src/object-bodies.ts
++++ b/packages/phone-protocol/src/object-bodies.ts
+@@ -153,2 +153,3 @@
+   hexagon: shape("hexagon", "Hexagon", "M40.47 13.5Q50 8 59.53 13.5L76.85 23.5Q86.37 29 86.37 40L86.37 60Q86.37 71 76.85 76.5L59.53 86.5Q50 92 40.47 86.5L23.15 76.5Q13.63 71 13.63 60L13.63 40Q13.63 29 23.15 23.5Z", { x: 50, y: 47, spacing: 18, scale: 1.15 }),
++  pentagon: shape("pentagon", "Pentagon", "M46 9Q50 6 54 9L89 34Q93 37 91 42L79 84Q78 89 73 89H27Q22 89 21 84L9 42Q7 37 11 34Z", { x: 50, y: 47, spacing: 17, scale: 1.15 }),
+   diamond: shape("diamond", "Diamond", "M40.1 16.9Q50 7 59.9 16.9L83.1 40.1Q93 50 83.1 59.9L59.9 83.1Q50 93 40.1 83.1L16.9 59.9Q7 50 16.9 40.1Z", { x: 50, y: 47, spacing: 16, scale: 1.1 }),

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Awareness and reliability, 12 December 2026</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1d22; --muted: #5d6470; --line: #d9dde3; --card: #f5f7fa; --accent: #2f6fdf; --bad: #c8412f; --warn: #b7791f; --good: #2e8b57; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --fg: #e8eaee; --muted: #a2a9b4; --line: #2f343c; --card: #1c1f25; --accent: #7aa7ff; --bad: #ff7b69; --warn: #e3b25a; --good: #6fd19a; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.2rem; margin: 32px 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .summary { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin: 8px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.88em; background: var(--card); padding: 1px 4px; border-radius: 4px; }
+  .ok { color: var(--good); font-weight: 600; } .no { color: var(--bad); font-weight: 600; } .wait { color: var(--warn); font-weight: 600; }
+  svg text { fill: var(--fg); font: 12px "Segoe UI", system-ui, sans-serif; } svg .muted { fill: var(--muted); }
+  .figure { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 10px 0; }
+  .caption { color: var(--muted); font-size: 0.86rem; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Core Awareness and reliability</h1>
+<p class="sub">12 December 2026. Issue 1 in the private development repository. Times are Pacific (UTC−8).</p>
+
+<div class="summary">
+<p><strong>In plain words.</strong> Docket, running Qwen4 35B A3B on Basalt, was asked to do GitHub work. It raised a "Connect your mailbox" card that read like a GitHub sign in, then waited five minutes in line for the desktop to look for a shell it did not have. The model was not the problem: Core Bot never told it which tools it really had, which tool fits which job, or who held the desktop and why.</p>
+<p>Now every bot turn is told those facts by the running app (Core Awareness). A task record moves only on real tool results (the task ledger). A bot that stops using the desktop while others wait loses its place (the idle lease). A mailbox card can only be raised for mail. Bots can read the Bot_Mind and Bot_Rules repositories through the GitHub CLI tool. The owner sees all of it in a new Connection and reliability panel in Settings.</p>
+<p><strong>Where it stands.</strong> Installed in the running app at 14:52 on 12 December. The same install fixed a separate fault: Claude turns had been failing because the host lacked its native add-on folder. The live GitHub test on Docket still waits for the owner to allow a CLI sign in.</p>
+</div>
+
+<h2>What happened on 12 December</h2>
+<div class="figure">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Timeline of 12 December events from 01:30 to 06:30">
+  <!-- scale: 01:30 at x=40, 06:30 at x=940; 1 minute = 3 px -->
+  <line x1="40" y1="200" x2="940" y2="200" stroke="currentColor" stroke-opacity="0.35"/>
+  <g class="muted">
+    <text x="40" y="220" text-anchor="middle" class="muted">01:30</text><text x="220" y="220" text-anchor="middle" class="muted">02:30</text>
+    <text x="400" y="220" text-anchor="middle" class="muted">03:30</text><text x="580" y="220" text-anchor="middle" class="muted">04:30</text>
+    <text x="760" y="220" text-anchor="middle" class="muted">05:30</text><text x="940" y="220" text-anchor="middle" class="muted">06:30</text>
+  </g>
+  <!-- 01:40 mailbox card: x = 40 + 10*3 = 70 -->
+  <circle cx="70" cy="200" r="6" fill="#c8412f"/><line x1="70" y1="194" x2="70" y2="40" stroke="#c8412f" stroke-dasharray="3 3"/>
+  <text x="76" y="36">01:40 mailbox card for GitHub work</text>
+  <!-- 01:50 gh first call: x = 100 -->
+  <circle cx="100" cy="200" r="6" fill="#2e8b57"/><line x1="100" y1="194" x2="100" y2="62" stroke="#2e8b57" stroke-dasharray="3 3"/>
+  <text x="106" y="58">01:50 GitHub CLI tool answers</text>
+  <!-- 01:57 lease dialog: x = 121 -->
+  <circle cx="121" cy="200" r="6" fill="#b7791f"/><line x1="121" y1="194" x2="121" y2="84" stroke="#b7791f" stroke-dasharray="3 3"/>
+  <text x="127" y="80">01:57 lease dialog (smoke run on exFAT D:)</text>
+  <!-- 03:02 to 03:15 seat held: x 316 to 355 -->
+  <rect x="316" y="150" width="41" height="16" fill="#b7791f" opacity="0.85"/>
+  <text x="316" y="142">03:02 to 03:15 seat held, mostly idle</text>
+  <!-- 03:09:45 to 03:15:55 Docket waits: x 339 to 358 -->
+  <rect x="339" y="172" width="19" height="12" fill="#c8412f" opacity="0.85"/>
+  <text x="362" y="182">Docket waits 5 min 16 s</text>
+  <!-- 03:27 card dismissed: x = 391 -->
+  <circle cx="391" cy="200" r="6" fill="#2e8b57"/><line x1="391" y1="194" x2="391" y2="106" stroke="#2e8b57" stroke-dasharray="3 3"/>
+  <text x="397" y="102">03:27 stale card dismissed</text>
+  <!-- 05:46 to 06:08 seat held: x 808 to 874 -->
+  <rect x="808" y="150" width="66" height="16" fill="#b7791f" opacity="0.85"/>
+  <text x="640" y="142">05:46 to 06:08 seat held, 23 turns queued</text>
+  <!-- 06:23 gh_account: x = 919 -->
+  <circle cx="919" cy="200" r="6" fill="#2e8b57"/><line x1="919" y1="194" x2="919" y2="128" stroke="#2e8b57" stroke-dasharray="3 3"/>
+  <text x="914" y="124" text-anchor="end">06:23 gh_account completed</text>
+</svg>
+<div class="caption">Drawn from messages.db, runtime events and the Auth Sentinel audit. Orange bars: one bot turn holding the shared desktop. Red: a bot waiting.</div>
+</div>
+
+<table>
+<tr><th>Time</th><th>What happened</th><th>Evidence</th></tr>
+<tr><td>01:40:16</td><td>Docket called <code>request_credential</code> with <code>credential_id</code> email for GitHub work. The card said "Connect your mailbox" but its description began with the bot's words about GitHub.</td><td>message <code>d59406e2</code>, call <code>call_1aa706a09e304b378bd42ed8</code></td></tr>
+<tr><td>01:50</td><td>The github-cli tool server answered its first calls.</td><td>Auth Sentinel audit</td></tr>
+<tr><td>01:57</td><td>"Cannot acquire its data-directory lease": a smoke run on exFAT D:, which has no hard links. Not a second instance; the NTFS rerun passed.</td><td><code>electron/data-dir-lease.mjs:708</code></td></tr>
+<tr><td>03:02 to 03:15</td><td>Core Bot's own thread held the desktop for 13 min 37 s, mostly in browser waits with no desktop call.</td><td>turn <code>d89968a5</code></td></tr>
+<tr><td>03:09 to 03:15</td><td>Docket was refused four times ("1st in line"), looking for a shell because the GitHub tool could not read files and the surface text promised one. It waited 315,905 ms.</td><td>turn <code>72f439c1</code>, <code>server/surface.ts:319</code></td></tr>
+<tr><td>03:11</td><td>The 01:40 card was still open (mailbox cards never expire). Dismissed at 03:27:27.</td><td>screenshot</td></tr>
+<tr><td>05:46 to 06:08</td><td>Core Bot held the desktop 22 minutes while 23 turns queued; 21 were parked after 30 minutes.</td><td>runtime events</td></tr>
+</table>
+
+<h2>Why</h2>
+<table>
+<tr><th>Cause</th><th>Fix</th></tr>
+<tr><td>No runtime capability registry: the model was never told its model, computer, mounted and failed tool servers, or which tool to use.</td><td>Core Awareness sections built from live state, plus a deterministic router.</td></tr>
+<tr><td>The GitHub tool could not read files.</td><td><code>gh_read_file</code> and <code>gh_list_dir</code> for Bot_Mind and Bot_Rules only.</td></tr>
+<tr><td>Surface text promised a desktop shell that does not exist.</td><td>"Commands only in a shell of your own, never a terminal window opened on the desktop."</td></tr>
+<tr><td>The desktop seat had no heartbeat.</td><td>Idle lease: 3 minutes without a desktop call while someone waits.</td></tr>
+<tr><td>The mailbox card took its purpose from free text.</td><td>Typed <code>purpose</code>; only <code>mail</code> makes a card. The card's own words lead.</td></tr>
+<tr><td>No durable task state.</td><td>Task ledger, moved only by runtime events and tool receipts, kept across restarts.</td></tr>
+<tr><td>No build identity (every build said 0.1.199).</td><td>Source commit from a build stamp, shown in the report and panel.</td></tr>
+</table>
+
+<h2>How the idle lease changes a wait</h2>
+<div class="figure">
+<svg viewBox="0 0 960 150" width="100%" role="img" aria-label="Docket's wait at 03:09 with and without the idle lease">
+  <text x="10" y="40">Before</text>
+  <rect x="120" y="26" width="632" height="20" fill="#c8412f" opacity="0.85"/>
+  <text x="760" y="41">315.9 s waited (seat never used)</text>
+  <text x="10" y="100">With the lease</text>
+  <rect x="120" y="86" width="360" height="20" fill="#b7791f" opacity="0.85"/>
+  <text x="488" y="101">at most 180 s after the holder's last desktop call</text>
+  <text x="120" y="135" class="muted">Scale: 2 px per second. The holder keeps its turn and rejoins the line at the back.</text>
+</svg>
+</div>
+
+<h2>What changed</h2>
+<table>
+<tr><th>Area</th><th>Change</th><th>Files</th></tr>
+<tr><td>Core Awareness</td><td><code>core-routing</code> (stable half, keeps the cached prefix): routing for GitHub, git, terminal, mail, websites from the tools really mounted; a denial is final. <code>core-awareness</code> (volatile half): bot, model, engine, local or cloud inference, computer this turn, Windows limits, mounted and failed servers, denials, approval mode. A line before each message: open owner cards (older than 6 h flagged stale) and the previous task's state.</td><td><code>server/core-awareness.ts</code>, <code>server/index.ts</code>, <code>server/system-prompt.ts</code></td></tr>
+<tr><td>GitHub tool</td><td>Exact repo allowlist, strict paths, secret like names refused, account checked on each call, token variables stripped, hidden console, 1 MB files in 32 KB pages, audit without paths or content.</td><td><code>Runtime/github_cli_mcp.py</code></td></tr>
+<tr><td>Desktop queue</td><td>Heartbeat on each desktop call; idle holder loses the seat after 3 minutes while someone waits and rejoins the line. A person's hold is never touched. <code>OMB_COMPUTER_IDLE_LEASE_MS</code>, 0 turns it off.</td><td><code>server/turn-resources.ts</code></td></tr>
+<tr><td>Mailbox card</td><td>Typed <code>purpose</code>; <code>github</code> points to the GitHub CLI tools, <code>website_sign_in</code> to <code>request_sign_in</code>; a missing purpose is refused.</td><td><code>server/host/secret-cards.ts</code></td></tr>
+<tr><td>Task ledger</td><td>Ten states from runtime events and tool receipts only; restart turns unfinished work into BLOCKED with a checkpoint; text redacted and capped.</td><td><code>server/task-ledger.ts</code></td></tr>
+<tr><td>Reliability report and panel</td><td>Owner only report and a Settings panel: version, commit, engines, tool servers, services with next steps, seats and waits, owner cards, tasks, failures.</td><td><code>server/routes/core-awareness.ts</code>, <code>src/components/settings/ReliabilityPanel.tsx</code></td></tr>
+<tr><td>Install and rollback</td><td>Swaps the host's server bundle and UI while Core Bot is closed, writes the build stamp, archives the old pair, rolls back on failure.</td><td><code>Native/Swap_Host_Build.ps1</code></td></tr>
+</table>
+
+<h2>Verification</h2>
+<div id="verification"><h3>Checked on 12 December (before any restart)</h3>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>New unit tests</td><td class="ok">core-awareness 17, turn-resources 17, report routes 11, task ledger 69: all pass</td></tr>
+<tr><td>Touched upstream tests</td><td class="ok">secret cards, mail client (9), catalog wire budget, reliability library and panel (33), locales (57 pass, 3 todo), locale catalog check (19 languages, 13,702 strings)</td></tr>
+<tr><td>Type checks and lint</td><td class="ok">server <code>tsc</code>, client <code>tsc -b</code>, <code>oxlint --deny-warnings</code>: clean</td></tr>
+<tr><td>Upstream files with failures</td><td><code>codex.test.ts</code> (4) and <code>chat-mcp-tools.test.ts</code> (3) fail <strong>identically on the untouched base</strong> 432e571: Codex process environment, a results folder link (needs the Windows symlink privilege), npx start timing. None come from this change.</td></tr>
+<tr><td>Native patch</td><td class="ok">applies cleanly to the pinned source after the rebrand; native patch tests 4 OK; Python suite 253 OK (24 skipped)</td></tr>
+<tr><td>Staged build on the live source tree</td><td class="ok">three hand merged hunks (goldens, mail lines, German text had moved on); server <code>tsc</code> clean; bundle and UI built; same 163 server files and UI layout as the running host</td></tr>
+<tr><td>Staged server, headless, empty data folder</td><td class="ok">health 200; report before the review fixes: GitHub CLI ok, Core Connect ok, Auth Sentinel ok, Core VM not configured, 34 engines, 50 built in tools, 1,048 byte routing section; after the fixes a bare loopback call gets 403</td></tr>
+<tr><td>GitHub tool, deployed copy</td><td class="ok">five tools; gh 2.103.2; account PurpleIndustriesAI; Bot_Rules listing 43 lines; README 7,149 characters; <code>rules.json</code> (245,771 bytes) in 8 pages matching its blob hash; <code>PurpleIndustriesAI/Core_Bot</code> and <code>../x.md</code> refused</td></tr>
+<tr><td>Install script</td><td class="ok">install, stamp without a byte order mark, rollback, bad input refused before anything moves, full restore when a file is locked mid swap</td></tr>
+</table>
+<h3>Basalt prompt cache</h3>
+<p>The OpenAI compatible driver keeps the stable half of the system prompt byte identical and sends the volatile half only as a note when it changes. The new routing table (stable) costs one cache miss per conversation after the update; the awareness section (volatile) costs nothing on turns where it is unchanged. Baseline from Docket's recorded Basalt turns:</p>
+<div class="figure">
+<svg viewBox="0 0 960 230" width="100%" role="img" aria-label="Share of each Docket Basalt turn's prompt served from cache, sorted">
+  <line x1="50" y1="190" x2="910" y2="190" stroke="currentColor" stroke-opacity="0.35"/>
+  <line x1="50" y1="30" x2="910" y2="30" stroke="currentColor" stroke-opacity="0.15" stroke-dasharray="4 4"/>
+  <text x="44" y="34" text-anchor="end" class="muted">100%</text><text x="44" y="194" text-anchor="end" class="muted">0%</text>
+  <rect x="60" y="190.0" width="40" height="0.0" fill="#2f6fdf" opacity="0.85"/><text x="80" y="184" text-anchor="middle">0</text><rect x="116" y="83.8" width="40" height="106.2" fill="#2f6fdf" opacity="0.85"/><text x="136" y="78.8" text-anchor="middle">66.4</text><rect x="172" y="83.3" width="40" height="106.7" fill="#2f6fdf" opacity="0.85"/><text x="192" y="78.3" text-anchor="middle">66.7</text><rect x="228" y="76.4" width="40" height="113.6" fill="#2f6fdf" opacity="0.85"/><text x="248" y="71.4" text-anchor="middle">71</text><rect x="284" y="69.7" width="40" height="120.3" fill="#2f6fdf" opacity="0.85"/><text x="304" y="64.7" text-anchor="middle">75.2</text><rect x="340" y="60.099999999999994" width="40" height="129.9" fill="#2f6fdf" opacity="0.85"/><text x="360" y="55.099999999999994" text-anchor="middle">81.2</text><rect x="396" y="51.400000000000006" width="40" height="138.6" fill="#2f6fdf" opacity="0.85"/><text x="416" y="46.400000000000006" text-anchor="middle">86.6</text><rect x="452" y="48.400000000000006" width="40" height="141.6" fill="#2f6fdf" opacity="0.85"/><text x="472" y="43.400000000000006" text-anchor="middle">88.5</text><rect x="508" y="39.80000000000001" width="40" height="150.2" fill="#2f6fdf" opacity="0.85"/><text x="528" y="34.80000000000001" text-anchor="middle">93.9</text><rect x="564" y="39.80000000000001" width="40" height="150.2" fill="#2f6fdf" opacity="0.85"/><text x="584" y="34.80000000000001" text-anchor="middle">93.9</text><rect x="620" y="39.400000000000006" width="40" height="150.6" fill="#2f6fdf" opacity="0.85"/><text x="640" y="34.400000000000006" text-anchor="middle">94.1</text><rect x="676" y="39.099999999999994" width="40" height="150.9" fill="#2f6fdf" opacity="0.85"/><text x="696" y="34.099999999999994" text-anchor="middle">94.3</text><rect x="732" y="34.599999999999994" width="40" height="155.4" fill="#2f6fdf" opacity="0.85"/><text x="752" y="29.599999999999994" text-anchor="middle">97.1</text><rect x="788" y="31.599999999999994" width="40" height="158.4" fill="#2f6fdf" opacity="0.85"/><text x="808" y="26.599999999999994" text-anchor="middle">99</text><rect x="844" y="30.599999999999994" width="40" height="159.4" fill="#2f6fdf" opacity="0.85"/><text x="864" y="25.599999999999994" text-anchor="middle">99.6</text>
+  <text x="60" y="215" class="muted">15 completed Docket turns on Basalt before the change, sorted. Overall 90.0% (7,275,767 of 8,083,794 prompt tokens).</text>
+</svg>
+</div>
+<h3 class="ok">Installed on 12 December at 14:52 and checked live</h3>
+<p><strong>In plain words.</strong> At 14:39, Core Bot's own reply on Claude Opus 5.5 failed with "Cannot find module '@anthropic-ai/claude-agent-sdk'". This change did not cause it. The Windows host was put together by hand at 02:23 and never got the folder of native add-ons that the packaged app normally carries next to its server, <code>resources\duckdb\node_modules</code>. That folder holds DuckDB, resvg, the 1Password SDK, the Cursor SDK and the Claude Agent SDK. Without it, no Claude turn and no Data engine query could run. The install now carries that folder, and a Claude turn ran clean 14 seconds after Core Bot came back.</p>
+<div class="figure">
+<svg viewBox="0 0 960 170" width="100%" role="img" aria-label="Install timeline from 14:39 to 14:54">
+  <!-- scale: 14:38 at x=40, 14:54 at x=920; 1 minute = 55 px -->
+  <line x1="40" y1="120" x2="920" y2="120" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="40" y="142" text-anchor="middle" class="muted">14:38</text><text x="370" y="142" text-anchor="middle" class="muted">14:44</text>
+  <text x="700" y="142" text-anchor="middle" class="muted">14:50</text><text x="920" y="142" text-anchor="middle" class="muted">14:54</text>
+  <circle cx="95" cy="120" r="6" fill="#c8412f"/><line x1="95" y1="114" x2="95" y2="30" stroke="#c8412f" stroke-dasharray="3 3"/>
+  <text x="101" y="28">14:39 Claude turn fails: SDK module missing</text>
+  <rect x="811" y="112" width="34" height="16" fill="#b7791f" opacity="0.8"/>
+  <text x="640" y="62">14:52:01 stop, swap, relaunch</text><line x1="811" y1="66" x2="811" y2="112" stroke="#b7791f" stroke-dasharray="3 3"/>
+  <circle cx="844" cy="120" r="6" fill="#2e8b57"/><line x1="844" y1="114" x2="844" y2="86" stroke="#2e8b57" stroke-dasharray="3 3"/>
+  <text x="700" y="84">14:52:35 server ready</text>
+  <circle cx="857" cy="120" r="6" fill="#2f6fdf"/>
+  <text x="862" y="106" text-anchor="end">14:52:49 Claude turn runs</text>
+</svg>
+<div class="caption">From the install log and the turn records. The swap itself took 22 seconds, mostly copying the 101 MB native folder.</div>
+</div>
+<table>
+<tr><th>Step</th><th>Result</th></tr>
+<tr><td>Native folder</td><td class="ok">staged with upstream's <code>scripts/prepare-duckdb.mjs</code> from the installed packages (DuckDB 1.5.6-r.1, Claude Agent SDK 0.3.321, nothing downloaded), 101 MB, versions checked by the script</td></tr>
+<tr><td>Load check in the host's own runtime (Electron 43.8.13, Node 24.22.3)</td><td class="ok">Claude Agent SDK loads; DuckDB answered <code>select 21*2</code> with 42; resvg rendered; 1Password SDK loads</td></tr>
+<tr><td>Build</td><td class="ok">live source tree plus Core_Awareness, Folder_Lock (the branding session's UI) and the dev freeze patches Event_Path_Stall and Notification_Masking; freeze and ledger tests 260 pass, 2 skipped</td></tr>
+<tr><td>Install, 14:52:01 to 14:52:35</td><td class="ok">all 26 bots idle; host stopped by process id; server, UI and native folder swapped with <code>Swap_Host_Build.ps1 -Native</code>; old copies in <code><build drive>\Build\archive\host-swap-20261212-145203</code>; relaunched from the Start menu launcher</td></tr>
+<tr><td>Build stamp</td><td class="ok">commit 11e4901, server SHA256 b6d167cb…f4f44</td></tr>
+<tr><td>Claude engine</td><td class="ok">the owner's next message started a <code>claudeAgent</code> turn at 22:52:49Z (14:52:49); tool calls, no runtime error</td></tr>
+<tr><td>Task ledger</td><td class="ok">that turn is <code>T-ee3304698a</code>, RUNNING, "a person's request started it", one receipt per tool call</td></tr>
+<tr><td>Report routes</td><td class="ok">a bare loopback call gets 403 "Only the owner can read this.", as designed</td></tr>
+<tr><td>UI</td><td class="ok">the served <code>index.html</code> matches the staged build</td></tr>
+</table>
+<h3 class="wait">Still to verify</h3>
+<ul>
+<li><strong>Docket GitHub acceptance.</strong> <code>corebot run</code> was refused: "a change from a program on this computer needs you signed in". Inside the desktop app, a program on this computer can only send a message after <code>corebot login</code>, and the owner has to press Allow in the app. That creates a paired CLI session, which needs the owner's approval. It was not worked around.</li>
+<li><strong>Basalt cache share after the update.</strong> This needs Basalt turns on the new build. Baseline: 90.0% over 15 turns, 91.7% on the 11:26 turn.</li>
+<li><strong>Ledger after a restart.</strong> Core Bot was not restarted again while the owner's turn ran. Unit tests cover it.</li>
+<li><strong>Panel in the window.</strong> The route works. The panel was not opened in the owner's window while they were using it.</li>
+</ul>
+<h2>Security review</h2>
+<p>An independent review found nothing critical.</p>
+<table>
+<tr><th>Level</th><th>Finding</th><th>Done</th></tr>
+<tr><td class="no">High</td><td>Superseded tasks stayed BLOCKED forever: unbounded growth, and short tool previews (mail subjects, command lines) kept indefinitely.</td><td>Parked tasks untouched 14 days are dropped; the cap also removes the oldest parked tasks, never an active one; mail, credential and browser tools keep a digest only; redaction gets the bot id.</td></tr>
+<tr><td class="wait">Medium</td><td>Every bot's shell is a loopback caller with the admin scope on the owner's computer, so it could read the report.</td><td>Only the desktop window or a signed in admin session. Checked: a bare loopback call gets 403.</td></tr>
+<tr><td class="wait">Medium</td><td>The mailbox card's purpose is declared by the bot: a guide, not a security boundary.</td><td>Stated here. The card still says it is never a sign in, and the owner types the password.</td></tr>
+<tr><td class="wait">Medium</td><td>The install script moved folders before checking inputs and outside its rollback guard.</td><td>Inputs first, moves inside the guard, a headless server also blocks it.</td></tr>
+<tr><td>Low</td><td>Probe filter matched prefixes, followed redirects, unbounded bodies; audit fields unclipped; a malformed bot id threw.</td><td>Literal IP ranges, no redirects, 64 KB cap, clipped fields, 400.</td></tr>
+<tr><td>Low</td><td>The idle lease kept counting while a person held the computer.</td><td>The clock pauses while a person holds it.</td></tr>
+<tr><td>Low</td><td>Tool server error text reached the prompt unredacted.</td><td>Redacted with the bot id.</td></tr>
+<tr><td>Note</td><td><code>github_cli_mcp.py</code> judged sound; <code>gh_repositories</code> still lists up to 10 repository names.</td><td>Left as is.</td></tr>
+</table></div>
+
+<h2>Rollback</h2>
+<ul>
+<li>GitHub tool: copy <code>%LOCALAPPDATA%\Programs\CoreBotNativeTools\archive\github_cli_mcp.20261212-070316.py</code> back over <code>github_cli_mcp.py</code>.</li>
+<li>App build: close Core Bot, run <code>Native\Swap_Host_Build.ps1 -HostDir &lt;host&gt; -Rollback &lt;archive folder&gt;</code>, start Core Bot from the Start menu. The 14:52 install's archive is <code><build drive>\Build\archive\host-swap-20261212-145203</code>. Rolling back to it also removes <code>resources\duckdb</code>, which brings the Claude module error back, so copy that folder back in afterwards.</li>
+<li>Source: drop <code>Core_Awareness.patch</code> from <code>NATIVE_PATCHES</code>.</li>
+<li>Idle lease only: set <code>OMB_COMPUTER_IDLE_LEASE_MS=0</code>.</li>
+</ul>
+
+<h2>Not done, and why</h2>
+<ul>
+<li><strong>Core VM</strong>: none is provisioned on the ThinkPad X1 Extreme, and Command Core has no Core VM app yet. The report shows it as not configured. GitHub and local work do not depend on it.</li>
+<li><strong>Command Core dashboard</strong>: the report is an HTTP endpoint Command Core can read; no Command Core page was built.</li>
+<li><strong>Translations</strong>: the panel's 85 strings are English only in 18 language packs (a declared exception in <code>settings-words.test.ts</code>). German has the two new server lines.</li>
+<li><strong>Room turns</strong> are not tracked by the task ledger yet; direct turns are.</li>
+<li><strong>Launcher shortcuts</strong>: changes need the owner's approval (see the launch audit).</li>
+</ul>
+
+<h2>Launch audit</h2>
+<p>The canonical start is the Start menu <code>Core Bot.lnk</code>: pythonw runs <code>Start_Menu_Launcher\Core_Bot_Launcher.pyw --desktop</code>, which reads <code>Native_Windows_Host.json</code> and starts <code>Core Bot.exe</code> with its own profile, <code>OMB_DATA_DIR</code>, port 5199 and webhook port 8800. Electron's single instance lock and the data folder lease keep one instance per profile.</p>
+<table>
+<tr><th>Finding</th><th>Risk</th><th>Proposed fix (owner's approval)</th></tr>
+<tr><td><code>Programs\Electron.lnk</code> retargeted to <code>Core Bot.exe</code> at 02:48:56 by an unknown writer; the <code>openmausbot</code> protocol handler also starts it; both without profile or data folder.</td><td class="no">A second, empty Core Bot on <code>%APPDATA%\Core Bot</code>, port 8799.</td><td>Delete or retarget <code>Electron.lnk</code>; register <code>openmausbot</code> through the launcher.</td></tr>
+<tr><td>01:57 "cannot acquire its data-directory lease" dialog.</td><td>None in normal use: a smoke run on exFAT D: (no hard links).</td><td>Keep smoke runs on NTFS.</td></tr>
+<tr><td>Brave app shortcuts only open port 5199; <code>Core Bot Sign In.lnk</code> does nothing in native mode.</td><td>Confusion.</td><td>Retire them.</td></tr>
+<tr><td>Every build reports 0.1.199 with no commit.</td><td>Builds told apart only by hashes.</td><td>Fixed by the build stamp.</td></tr>
+<tr><td>Rollback host <code><build drive>\Build\Core_Bot_Windows_Host_20261212_verified</code> (server 01B079840207). The updater fails hourly: <code>app-update.yml</code> missing.</td><td></td><td>Point <code>Native_Windows_Host.json</code> at it to roll back the whole host.</td></tr>
+</table>
+</main>
+</body>
+</html>

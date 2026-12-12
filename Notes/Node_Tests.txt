@@ -1,0 +1,148 @@
+TAP version 13
+# Subtest: key validation
+ok 1 - key validation
+  ---
+  duration_ms: 0.855373
+  type: 'test'
+  ...
+# Subtest: registry only unique safe IDs
+ok 2 - registry only unique safe IDs
+  ---
+  duration_ms: 0.767783
+  type: 'test'
+  ...
+# Subtest: roster allowlist
+ok 3 - roster allowlist
+  ---
+  duration_ms: 0.148709
+  type: 'test'
+  ...
+# Subtest: create sends explicit persistent slot
+ok 4 - create sends explicit persistent slot
+  ---
+  duration_ms: 0.188377
+  type: 'test'
+  ...
+# Subtest: create rejects substituted ID
+ok 5 - create rejects substituted ID
+  ---
+  duration_ms: 0.333592
+  type: 'test'
+  ...
+# Subtest: invalid title does not dispatch
+ok 6 - invalid title does not dispatch
+  ---
+  duration_ms: 0.161538
+  type: 'test'
+  ...
+# Subtest: provider confirmation needs exact readback
+ok 7 - provider confirmation needs exact readback
+  ---
+  duration_ms: 0.222078
+  type: 'test'
+  ...
+# Subtest: provider missing from registry refused before dispatch
+ok 8 - provider missing from registry refused before dispatch
+  ---
+  duration_ms: 0.118104
+  type: 'test'
+  ...
+# Subtest: no fallback
+ok 9 - no fallback
+  ---
+  duration_ms: 0.306252
+  type: 'test'
+  ...
+# Subtest: readback mismatch refused
+ok 10 - readback mismatch refused
+  ---
+  duration_ms: 0.485937
+  type: 'test'
+  ...
+# Subtest: host denial propagates
+ok 11 - host denial propagates
+  ---
+  duration_ms: 0.193996
+  type: 'test'
+  ...
+# Subtest: unconfirmed receipt no retry
+ok 12 - unconfirmed receipt no retry
+  ---
+  duration_ms: 0.208317
+  type: 'test'
+  ...
+# Subtest: runtime registry discovers new backend
+ok 13 - runtime registry discovers new backend
+  ---
+  duration_ms: 0.337048
+  type: 'test'
+  ...
+# Subtest: denied unavailable or restart required stay disabled
+ok 14 - denied unavailable or restart required stay disabled
+  ---
+  duration_ms: 6.744903
+  type: 'test'
+  ...
+# Subtest: reject malformed registry
+ok 15 - reject malformed registry
+  ---
+  duration_ms: 0.147037
+  type: 'test'
+  ...
+# Subtest: do not trust old host without native provider support
+ok 16 - do not trust old host without native provider support
+  ---
+  duration_ms: 0.713213
+  type: 'test'
+  ...
+# Subtest: host readiness route exact
+ok 17 - host readiness route exact
+  ---
+  duration_ms: 0.151133
+  type: 'test'
+  ...
+# Subtest: authorization error never uses static fallback
+ok 18 - authorization error never uses static fallback
+  ---
+  duration_ms: 0.152625
+  type: 'test'
+  ...
+# Subtest: cursor handoff is a draft in exact bound session
+ok 19 - cursor handoff is a draft in exact bound session
+  ---
+  duration_ms: 0.282076
+  type: 'test'
+  ...
+# Subtest: cursor handoff refuses unknown slot
+ok 20 - cursor handoff refuses unknown slot
+  ---
+  duration_ms: 0.082812
+  type: 'test'
+  ...
+# Subtest: local connection requires expected model and identity
+ok 21 - local connection requires expected model and identity
+  ---
+  duration_ms: 0.178914
+  type: 'test'
+  ...
+# Subtest: local response refuses substituted session or model
+ok 22 - local response refuses substituted session or model
+  ---
+  duration_ms: 0.134339
+  type: 'test'
+  ...
+# Subtest: local history rejects wrong role and oversized prompt
+ok 23 - local history rejects wrong role and oversized prompt
+  ---
+  duration_ms: 0.172875
+  type: 'test'
+  ...
+1..23
+# tests 23
+# suites 0
+# pass 23
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 71.502404

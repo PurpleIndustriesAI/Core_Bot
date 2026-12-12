@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Bot live failures, 11 December 2026</title>
+<style>
+:root { --bg:#ffffff; --fg:#1d1f24; --muted:#5b6170; --line:#d9dce3; --card:#f5f6f9; --good:#1f8a4c; --bad:#c2410c; --info:#2f5fd0; --warn:#a16207; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14161a; --fg:#e7e9ee; --muted:#a3a9b7; --line:#2f333c; --card:#1d2026; --good:#4ade80; --bad:#fb923c; --info:#7aa2ff; --warn:#facc15; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:28px 22px 60px; }
+h1 { font-size:1.55rem; margin:0 0 4px; } h2 { font-size:1.2rem; margin:32px 0 10px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+.meta { color:var(--muted); font-size:.92rem; }
+.summary { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 20px; margin:18px 0; }
+.summary li { margin:6px 0; }
+table { border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:.92rem; }
+th, td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; } th { background:var(--card); }
+code { font-family:Consolas, "Cascadia Mono", monospace; font-size:.86em; background:var(--card); padding:1px 4px; border-radius:4px; }
+svg { width:100%; height:auto; display:block; } svg text { fill:var(--fg); font-family:"Segoe UI", system-ui, sans-serif; }
+.bad { color:var(--bad); font-weight:600; } .good { color:var(--good); font-weight:600; }
+figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Core Bot live failures, 11 December 2026</h1>
+<div class="meta">Basalt over RAC · context window · browser panel · image upload · checked on Miku 11 Dec 20:51 to 12 Dec 01:40 · Markdown twin: <code>Core_Bot_Live_Failures_2026-12-11.md</code></div>
+
+<div class="summary">
+<ul>
+<li><b>Basalt over RAC works now, but Core Bot overflowed its context window.</b> At 21:44 a turn reached Basalt on the Purple Xtreme laptop, and Basalt refused it: the prompt (34,304 tokens) plus the reply it reserves (3,056) is more than the 32,768 token window the laptop starts it with. The thread had long Claude turns before it was switched to qwen4, and all of that history went along. <b>Fixed in Core Bot:</b> it now understands Basalt's refusal, resends the turn with earlier history trimmed, and remembers the window. <b>Recommended on the laptop:</b> start Basalt with a 65,536 token context and <code>--fit-max-tokens</code>.</li>
+<li><b>Now, 12 December: Basalt fits.</b> Since Core Bot restarted at 00:57 on 12 December, 20 qwen4 turns over Basalt completed with no errors, among them an image turn at 01:04 in the thread that overflowed and turns that grew to 47,848 tokens. Basalt on the laptop now reports a 102,400 token window, so they fit with room to spare. Before that, the same thread was refused 8 more times between 22:54 and 00:26 (prompts of 40,092 to 47,021 tokens against 32,768), and once at 00:39 because Basalt had been restarted without image input. Core Bot's trimmed resend (afe1a91) is live too, but nothing has been refused since, so it has only run against a fake Basalt server.</li>
+<li><b>The earlier “Basalt is unavailable over RAC”:</b> the laptop's RAC relay at its old address still does not answer. Core Bot's Basalt engine now goes through Remote Access Crew, and that route works.</li>
+<li><b>Browser panel stuck on “Opening the live browser…”</b> and the <b>“Still unable to connect”</b> strip: the server stopped answering for long stretches (V: drive detached for about an hour, then 10 to 11 s PATH scan freezes on the old build). The fixed build went live at 21:24.</li>
+<li><b>Image upload stuck on “Uploading…”:</b> an upload had <b>no deadline</b>. Uploads now get one, shared fairly between uploads in flight, one retry under the same upload id, then a clear message.</li>
+<li><b>Misleading log lines:</b> closing the panel while it opened was logged as “Check that the browser engine is installed”. It is now a quiet cancellation.</li>
+</ul>
+</div>
+
+<h2>Context window</h2>
+<figure>
+<svg viewBox="0 0 980 250" role="img" aria-label="Context window chart: Core Bot's prompt of 34,304 tokens plus Basalt's reserved reply of 3,056 tokens overflows the 32,768 token window, and fits the 65,536 and 102,400 token windows">
+  <text x="10" y="47" font-size="12">32,768 (11 Dec)</text>
+  <rect x="210" y="30" width="202.1" height="26" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+  <rect x="210" y="34" width="211.5" height="18" fill="var(--info)" opacity="0.85"/>
+  <rect x="421.5" y="34" width="18.8" height="18" fill="var(--warn)"/>
+  <line x1="412.1" y1="24" x2="412.1" y2="62" stroke="var(--bad)" stroke-width="2"/>
+  <text x="448.4" y="47" font-size="12" fill="var(--bad)">over by 4,592 tokens: refused</text>
+  <text x="10" y="105" font-size="12">65,536 (minimum advised)</text>
+  <rect x="210" y="88" width="404.1" height="26" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+  <rect x="210" y="92" width="211.5" height="18" fill="var(--info)" opacity="0.85"/>
+  <rect x="421.5" y="92" width="18.8" height="18" fill="var(--warn)"/>
+  <text x="622.1" y="105" font-size="12" fill="var(--good)">fits</text>
+  <text x="10" y="163" font-size="12">102,400 (laptop now)</text>
+  <rect x="210" y="146" width="631.5" height="26" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+  <rect x="210" y="150" width="211.5" height="18" fill="var(--info)" opacity="0.85"/>
+  <rect x="421.5" y="150" width="18.8" height="18" fill="var(--warn)"/>
+  <text x="849.5" y="163" font-size="12" fill="var(--good)">fits</text>
+  <rect x="210" y="204" width="14" height="12" fill="var(--info)" opacity="0.85"/><text x="230" y="215" font-size="12">Core Bot prompt, 34,304 tokens (91 history messages, 20 tools)</text>
+  <rect x="660" y="204" width="14" height="12" fill="var(--warn)"/><text x="680" y="215" font-size="12">reply Basalt reserves, 3,056</text>
+</svg>
+<figcaption>Outlined box: the window Basalt is started with. From the 21:44:48 refusal in <code>events/124f8495...ndjson</code>. Bars to scale (120,000 tokens = full width).</figcaption>
+</figure>
+<p>Basalt's refusal, in the part that matters: “request exceeds the context window: prompt (34304 tokens) + max tokens (3056) exceeds the context (32768); requests are never truncated”. Basalt keeps room for its default reply inside the window and never cuts a prompt. Core Bot already shrinks and resends a refused request (<code>server/drivers/chat-size-limit.ts</code>), but only recognized OpenAI's and llama.cpp's refusal formats, so this one ended the turn.</p>
+<table>
+<tr><th>Window</th><th>Room for the prompt after the 3,056 token reply</th><th>Core Bot's 21:44 prompt (34,304)</th></tr>
+<tr><td>32,768 (11 December)</td><td>29,712</td><td class="bad">does not fit: history must be trimmed</td></tr>
+<tr><td>65,536 (recommended minimum)</td><td>62,480</td><td class="good">fits, with room for about 28,000 more tokens of history</td></tr>
+<tr><td>102,400 (laptop since 12 December)</td><td>99,344</td><td class="good">fits; turns since 00:57 reached 47,848 tokens</td></tr>
+</table>
+
+<h2>Basalt over RAC: two routes</h2>
+<figure>
+<svg viewBox="0 0 980 230" role="img" aria-label="Two routes from Core Bot on Miku to Basalt on the laptop: through the RAC connector on port 18080 to the relay on 18443 at the old address, which does not answer; and through Remote Access Crew on port 48767, which reaches Basalt on the laptop">
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+  <rect x="10" y="85" width="170" height="60" rx="8" fill="var(--card)" stroke="var(--line)"/>
+  <text x="95" y="111" font-size="13" text-anchor="middle">Core Bot on Miku</text><text x="95" y="130" font-size="11" text-anchor="middle" fill="var(--muted)">qwen4-35b-a3b engine</text>
+  <rect x="260" y="20" width="200" height="56" rx="8" fill="var(--card)" stroke="var(--line)"/>
+  <text x="360" y="44" font-size="13" text-anchor="middle">RAC connector</text><text x="360" y="62" font-size="11" text-anchor="middle" fill="var(--muted)">127.0.0.1:18080 (Basalt_ACP.py)</text>
+  <rect x="540" y="20" width="200" height="56" rx="8" fill="var(--card)" stroke="var(--bad)" stroke-dasharray="5 4"/>
+  <text x="640" y="44" font-size="13" text-anchor="middle">RAC AI relay</text><text x="640" y="62" font-size="11" text-anchor="middle" fill="var(--bad)">old address :18443, no answer</text>
+  <rect x="260" y="154" width="200" height="56" rx="8" fill="var(--card)" stroke="var(--good)"/>
+  <text x="360" y="178" font-size="13" text-anchor="middle">Remote Access Crew</text><text x="360" y="196" font-size="11" text-anchor="middle" fill="var(--muted)">127.0.0.1:48767</text>
+  <rect x="800" y="85" width="170" height="60" rx="8" fill="var(--card)" stroke="var(--good)"/>
+  <text x="885" y="111" font-size="13" text-anchor="middle">Basalt on laptop</text><text x="885" y="130" font-size="11" text-anchor="middle" fill="var(--muted)">:8080, 32,768 context</text>
+  <path d="M180,105 L258,52" stroke="var(--muted)" fill="none" marker-end="url(#arrow)"/>
+  <path d="M460,48 L538,48" stroke="var(--bad)" stroke-dasharray="5 4" fill="none" marker-end="url(#arrow)"/>
+  <path d="M740,52 L798,100" stroke="var(--bad)" stroke-dasharray="5 4" fill="none"/>
+  <path d="M180,125 L258,180" stroke="var(--good)" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M460,182 L798,126" stroke="var(--good)" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="630" y="172" font-size="12" text-anchor="middle" fill="var(--good)">works: 21:44 turn reached Basalt</text>
+</svg>
+<figcaption>Relay checked at 21:05 and 22:00; the working route at 21:44. No LAN addresses are shown.</figcaption>
+</figure>
+
+<table>
+<tr><th>Path</th><th>Address</th><th>State</th></tr>
+<tr><td>Core Bot <code>Native/Basalt_ACP.py</code> to the RAC connector</td><td>Miku <code>127.0.0.1:18080</code></td><td class="good">listening (restarted 21:28:45)</td></tr>
+<tr><td>RAC connector to the laptop's RAC AI relay</td><td>old laptop LAN address, TCP 18443</td><td class="bad">no answer at 21:05 and 22:00</td></tr>
+<tr><td>Core Bot's Basalt engine (<code>openai-compat</code>, <code>qwen4-35b-a3b</code>)</td><td><code>127.0.0.1:48767</code>, Remote Access Crew</td><td class="good">works: the 21:44 turn reached the laptop</td></tr>
+<tr><td>Basalt on the laptop</td><td>laptop <code>127.0.0.1:8080</code>, Basalt 0.7.2, 1 slot</td><td class="good">answering, 135.8 tok/s decode, 2,037 tok/s prefill</td></tr>
+</table>
+
+<h2>Timeline of the browser and upload stalls</h2>
+<figure>
+<svg viewBox="0 0 980 250" role="img" aria-label="Timeline from 18:30 to 21:40: last upload 18:34, V: drive outage 19:34 to 20:22, Brave restart 19:37, old build running 20:22 to 21:23 with freezes at 20:53 and 20:55, new build from 21:24 with freezes at 21:29 and 21:30">
+  <line x1="40" y1="120" x2="950" y2="120" stroke="var(--muted)" stroke-width="1.5"/>
+  <!-- scale: 18:30 at x=40, 21:40 at x=950; 190 min over 910 px, 4.789 px per minute -->
+  <g font-size="11" fill="var(--muted)">
+    <text x="40" y="140" text-anchor="middle">18:30</text><text x="183.7" y="140" text-anchor="middle">19:00</text><text x="327.4" y="140" text-anchor="middle">19:30</text><text x="471" y="140" text-anchor="middle">20:00</text><text x="614.7" y="140" text-anchor="middle">20:30</text><text x="758.4" y="140" text-anchor="middle">21:00</text><text x="902.1" y="140" text-anchor="middle">21:30</text>
+  </g>
+  <rect x="346.5" y="96" width="229.9" height="20" fill="var(--bad)" opacity="0.25"/>
+  <text x="461.5" y="90" font-size="12" text-anchor="middle" fill="var(--bad)">V: detached, about 19:34 to 20:22</text>
+  <rect x="576.4" y="124" width="292.1" height="14" fill="var(--warn)" opacity="0.25"/>
+  <text x="722" y="166" font-size="12" text-anchor="middle">old build (15:47, slow PATH scan) serving</text>
+  <rect x="873.3" y="124" width="76.7" height="14" fill="var(--good)" opacity="0.3"/>
+  <text x="911" y="184" font-size="12" text-anchor="middle" fill="var(--good)">fixed build</text>
+  <circle cx="59.2" cy="120" r="5" fill="var(--info)"/><text x="59" y="72" font-size="11" text-anchor="middle">18:34 last upload</text><line x1="59.2" y1="76" x2="59.2" y2="114" stroke="var(--info)"/>
+  <circle cx="360.9" cy="120" r="4" fill="var(--muted)"/><text x="360" y="200" font-size="11" text-anchor="middle">19:37 Brave restarts</text><line x1="360.9" y1="126" x2="360.9" y2="188" stroke="var(--muted)" stroke-dasharray="3 3"/>
+  <circle cx="728.9" cy="120" r="6" fill="var(--bad)"/><circle cx="737.0" cy="120" r="6" fill="var(--bad)"/>
+  <text x="700" y="56" font-size="11" text-anchor="middle" fill="var(--bad)">20:53 and 20:55 freezes, 11.0 s and 10.2 s</text><line x1="733" y1="60" x2="733" y2="112" stroke="var(--bad)"/>
+  <circle cx="734.4" cy="120" r="3" fill="var(--info)"/>
+  <text x="640" y="220" font-size="11" text-anchor="middle" fill="var(--info)">20:55 uploads land again</text><line x1="734.4" y1="124" x2="660" y2="210" stroke="var(--info)" stroke-dasharray="3 3"/>
+  <circle cx="839.0" cy="120" r="4" fill="var(--muted)"/><text x="815" y="240" font-size="11" text-anchor="middle">21:16 restart dies at startup</text><line x1="839.0" y1="126" x2="820" y2="228" stroke="var(--muted)" stroke-dasharray="3 3"/>
+  <circle cx="899.3" cy="120" r="5" fill="var(--bad)"/><circle cx="904.1" cy="120" r="7" fill="var(--bad)"/>
+  <text x="890" y="34" font-size="11" text-anchor="middle" fill="var(--bad)">21:29 and 21:30 freezes</text><line x1="901.6" y1="38" x2="901.6" y2="110" stroke="var(--bad)"/>
+</svg>
+<figcaption>Times from <code>perf-stalls.json</code>, <code>server.log</code>, the attachments folder, <code>attach.log</code> and process start times.</figcaption>
+</figure>
+
+<h2>How long the server froze</h2>
+<figure>
+<svg viewBox="0 0 980 270" role="img" aria-label="Freeze durations: 21:39:14 10.2 s while a chat turn started; 20:53:51 11.0 s and 20:55:33 10.2 s in the PATH scan on the old build; 21:19 11 s at startup reading files; 21:29:26 10.4 s outside JavaScript and 21:30:26 31.1 s starting a program on the new build">
+  <g font-size="12">
+    <text x="10" y="40">20:53:51 PATH scan (old build)</text><rect x="300" y="27" width="230" height="18" fill="var(--warn)"/><text x="538" y="41">11.0 s</text>
+    <text x="10" y="75">20:55:33 PATH scan (old build)</text><rect x="300" y="62" width="213" height="18" fill="var(--warn)"/><text x="521" y="76">10.2 s</text>
+    <text x="10" y="110">21:19 startup, reading files</text><rect x="300" y="97" width="230" height="18" fill="var(--muted)"/><text x="538" y="111">11 s</text>
+    <text x="10" y="145">21:29:26 outside JavaScript</text><rect x="300" y="132" width="218" height="18" fill="var(--muted)"/><text x="526" y="146">10.4 s</text>
+    <text x="10" y="180">21:30:26 starting a program</text><rect x="300" y="167" width="650" height="18" fill="var(--bad)"/><text x="944" y="200" text-anchor="end">31.1 s</text>
+    <text x="10" y="225">21:39:14 chat turn starting</text><rect x="300" y="212" width="212" height="18" fill="var(--muted)"/><text x="520" y="226">10.2 s</text>
+  </g>
+  <line x1="300" y1="15" x2="300" y2="235" stroke="var(--line)"/>
+  <text x="300" y="260" font-size="11" fill="var(--muted)">bar length: seconds the main thread answered nothing (31.1 s = full width)</text>
+</svg>
+<figcaption>The PATH scan freezes are gone on the build live since 21:23:56. The 31.1 s one is <code>reportedCliVersion &gt; execFile &gt; spawn</code>, an engine version check; on Windows starting a process blocks the calling thread.</figcaption>
+</figure>
+
+<h2>Image upload, measured live</h2>
+<table>
+<tr><th>Upload</th><th>Result</th><th>Time</th></tr>
+<tr><td>179 byte PNG</td><td>201</td><td>1.10 s (first write to V:)</td></tr>
+<tr><td>same file, same upload id again</td><td>201, same file</td><td>0.003 s</td></tr>
+<tr><td>3.6 MB PNG</td><td>201</td><td>0.019 s</td></tr>
+<tr><td>delete both test files</td><td>200, gone from disk</td><td></td></tr>
+</table>
+
+<h2>Changes</h2>
+<table>
+<tr><th>Commit</th><th>What it does</th></tr>
+<tr><td>8ddc676</td><td>Earlier: browser typing survives a frozen server (512 unsent inputs); PATH folders read once.</td></tr>
+<tr><td>a327956</td><td><b>Upload deadline.</b> Uploads in flight share one link, so each try gets the time all of their bytes take together, at the server's own body deadline pace and base (128 KB/s, 55 s, now shared in <code>upload-limits</code>), plus 15 s to save. A later upload or a retry extends earlier ones. A lapsed try goes again once under the same upload id, then the card says “The server did not answer the upload in time. Try again.” <b>Cancelled browser view:</b> answers 409 <code>view_gone</code> without a log line; a real launch failure after the close still logs and resets.</td></tr>
+<tr><td>afe1a91</td><td><b>Basalt context refusal.</b> Basalt's sentence counts as a size refusal: the turn is resent with earlier history trimmed to 80% of the room left after the reply, asked again with Basalt's fresh count if needed, and the window is remembered for compaction.</td></tr>
+</table>
+<p>All three ship in <code>Native/Browser_Reliability.patch</code>, applied after the tar 8 patch. A separate review agent found the first upload deadline timed each upload as if it had the link to itself (four 4 MB photos over a 1 Mbit/s uplink would all have failed), gave up before the server would, and hardcoded a brand name. All three were fixed before commit.</p>
+
+<h2>Merged with a second upload deadline</h2>
+<p>At 21:08 another session put a different upload deadline into the shared source (<code>core-bot-uploads-wt</code> commit c41c243): each attempt got 30 s plus 5 s per MB. It is replaced by a327956's, because that timer ignored uploads sharing the link (the review's main finding) and gave up before the server's own 55 s body deadline. Its test file <code>composer-attachments-timeout.test.ts</code> now checks the merged deadline. In the shared source afterwards: 291 tests pass in the upload, browser and size limit files; the client, server and phone protocol type checks are clean; oxlint is clean.</p>
+
+<h2>Verification</h2>
+<ul>
+<li><code>composer-attachments.test.ts</code>: 80 pass, including two uploads timed by both their bytes, a refusal whose body never finishes, the file path, and no timers left behind.</li>
+<li><code>browser-live.test.ts</code>: a panel closed while opening ends with 409 <code>view_gone</code> and no warning; a launch failure after the close still warns and resets.</li>
+<li><code>chat-size-limit.test.ts</code>: Basalt's exact refusal (JSON and plain text) gives window 32,768 and share 0.693; a full turn against a fake Basalt server succeeds after a trimmed resend.</li>
+<li>17 upload and browser test files: 462 pass, 27 skipped. 3 chat driver files: 224 pass. New tests failed before each fix.</li>
+<li>Real hung server through Node's real <code>fetch</code>: a 200 KB image reached it twice under one upload id, connections closed, and it gave up after two allowances of 71.6 s.</li>
+<li>Types: client and phone protocol clean; server only the 8 old tar errors. <code>oxlint --deny-warnings</code> clean. The patch applies to 551b3a8 after the tar patch; <code>Tests/test_native_patches.py</code> passes.</li>
+<li>Live on the 21:23:56 build, checked again at 22:13: no <code>queue_full</code>, <code>queue_halted</code> or <code>browser-live</code> errors.</li>
+<li class="good"><b>Live on 12 December.</b> The server running since 00:57 (built 00:33 from the shared source) has afe1a91 and the browser part of a327956. The web build served since 01:29:21 has the upload deadline: the page entry <code>index-xu_XcDjm.js</code> loads <code>store-select-Bx4Dz2eH.js</code>, which carries the new message.</li>
+<li>From the 00:57 restart to 01:35: no freezes in <code>perf-stalls.json</code>, and no <code>queue_full</code>, <code>queue_halted</code>, <code>browser-live</code> or upload errors.</li>
+<li>Live upload check at 01:34 on the running server: a 69 byte and a 3.6 MB PNG returned 201 in 0.08 s and 0.04 s, the same upload id returned the same file, and both deleted (200) and left the disk. A web build made at 01:32 from the same source was identical to the served one (same entry file, same page hashes), so nothing was copied and Core Bot was not restarted.</li>
+<li>The browser inside the Claude app could not drive the composer: it is not paired with Core Bot, and pairing codes are the owner's to type.</li>
+</ul>
+
+<h2>Known limits and follow ups</h2>
+<ul>
+<li><b>Laptop context: resolved.</b> Basalt now runs with a 102,400 token window, and every turn since 00:57 fit (peak 47,848 tokens). If it is ever started with 32,768 again, a trimmed resend keeps little history, and once the system prompt and tools alone pass about 23,800 tokens Core Bot will say the request is too large.</li>
+<li><b>Old relay address:</b> the native <code>Basalt_ACP.py</code> route still fails over RAC; Remote Access Crew's route works.</li>
+<li><b>Native Basalt route setup</b> (found by the Basalt session): the <code>coreBotBasalt</code> engine lost its <code>config.cli</code> when its icon was first saved at 21:15, and the Start Menu launcher never sets <code>CORE_BOT_BASALT_ACP_COMMAND</code>, so that engine says it needs its command even when the relay answers.</li>
+<li><b>Freezes from starting programs</b> (31.1 s at 21:30:26, 10.2 s at 21:39:14, and the process sampler): sent to the session fixing the sampler.</li>
+<li><b>Version probes still on the main thread:</b> the sampler fix (07cae42) does not cover them. About 20 server files run a program with <code>execFile</code> on the main thread (among them <code>antigravity-runtime.ts</code>, <code>cli-version-probe.ts</code>, <code>acp/version-probe.ts</code>, <code>browser-engine.ts</code>). Moving them to one shared worker is a separate follow up, the card "Core Bot: CLI probes and engine describe off main thread" (an earlier probe session failed before committing anything). The 10.4 s freeze at 21:29:26 happened outside JavaScript, so moving the probes will not touch it.</li>
+<li><b>Engine describe freeze:</b> 20.5 s at 21:45:08 in <code>describe &gt; describeWith</code> (<code>server/harness/registry.ts:682</code>): each engine's status read starts its program version check, which is the spawn, and also scans PATH synchronously in <code>findCliCandidates</code> (<code>env-path.ts:221</code>, a file check for every PATH folder times every PATHEXT entry, per engine), <code>npmAvailable</code> (<code>engine-install.ts:86</code>, another full scan) and <code>isAppStandaloneCopy</code>. The file read and folder listing frames are not yet traced to their callers. Owned by the card "Core Bot: CLI probes and engine describe off main thread".</li>
+<li><b>Secret scrub freeze:</b> 10.1 s at 21:44:08 in <code>emit &gt; secretValuesFor &gt; structuredClone</code>: not a spawn. <code>secretValuesFor</code> (<code>vault-store.ts:592</code>) runs on every scrub of text going to bots and transcripts. Its read is cached except while the logins file is unreadable; then every call reads, decrypts and parses the file synchronously. No <code>structuredClone</code> call is in <code>vault-store.ts</code>, so that frame still needs tracing. Owned by the card "Core Bot: 10 s freeze in secret scrub (secretValuesFor)". Both freezes hit with only about 2.1 GB of memory free. Both cards wait for the owner to start them; nobody is working on either yet.</li>
+<li><b>No watchdog while the browser panel opens:</b> the first connect can take over a minute on a cold start. Left as is.</li>
+<li><b>Large uploads on a frozen server</b> still wait long (100 MB: about 14.5 minutes per try), and an upload the server finishes after the client gave up leaves an unreferenced file.</li>
+<li><b>Data on a USB drive:</b> V: is a VHDX on an exFAT USB SSD; its detach took Core Bot down for an hour.</li>
+</ul>
+</main>
+</body>
+</html>

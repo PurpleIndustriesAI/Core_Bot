@@ -1,0 +1,6 @@
+{
+  "name": "Core Bot Advisory Bridge",
+  "transport": "streamable HTTP",
+  "url": "<OWNER_APPROVED_TLS_ENDPOINT>/mcp",
+  "authorization": "Bearer <PRIVATE_GROK_BOT_PEER_TOKEN>"
+}

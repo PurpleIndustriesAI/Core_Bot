@@ -1,0 +1,19 @@
+{
+  "instances": {
+    "corebot_grok_build": {
+      "driver": "customAcp",
+      "displayName": "Grok Build CLI",
+      "config": {"cli": "<APPROVED_GROK_BUILD_SANDBOX_WRAPPER>", "versionCommand": "<APPROVED_GROK_BUILD_VERSION_PROBE>"}
+    },
+    "corebot_cursor_legacy": {
+      "driver": "customAcp",
+      "displayName": "Cursor Agent CLI (legacy)",
+      "config": {"cli": "<APPROVED_CURSOR_SANDBOX_WRAPPER>", "versionCommand": "<APPROVED_CURSOR_VERSION_PROBE>"}
+    },
+    "corebot_deepseek": {
+      "driver": "customAcp",
+      "displayName": "DeepSeek Harness",
+      "config": {"cli": "<APPROVED_DEEPSEEK_SANDBOX_WRAPPER>", "versionCommand": "<APPROVED_DEEPSEEK_VERSION_PROBE>"}
+    }
+  }
+}

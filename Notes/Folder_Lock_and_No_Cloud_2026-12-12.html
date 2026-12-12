@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folder lock switch and no MausBot Cloud (12 Dec 2026)</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1f; --muted:#5d5d66; --card:#ffffff; --line:#e3e1da; --accent:#6d3fd1; --ok:#1f7a45; --warn:#a15c00; --bad:#b3261e; --code:#f2f0ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141417; --fg:#ecebf0; --muted:#a3a3ad; --card:#1d1d22; --line:#33333b; --accent:#b79cff; --ok:#5fcf8f; --warn:#f0b35a; --bad:#ff8a80; --code:#26262d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:1000px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:28px; line-height:1.2; margin:0 0 6px; }
+  h2 { font-size:20px; margin:34px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h3 { font-size:17px; margin:22px 0 8px; }
+  p.lede { color:var(--muted); margin:0 0 18px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card b.tag { display:inline-block; font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--accent); margin-bottom:4px; }
+  table { width:100%; border-collapse:collapse; margin:10px 0; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:14.5px; }
+  th, td { text-align:left; vertical-align:top; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--code); font-weight:600; }
+  code, pre { font-family:Consolas, "Cascadia Mono", monospace; font-size:13.5px; background:var(--code); border-radius:5px; }
+  code { padding:1px 5px; word-break:break-word; }
+  pre { padding:12px 14px; overflow-x:auto; line-height:1.45; }
+  .ok { color:var(--ok); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+  svg { width:100%; height:auto; display:block; }
+  svg text { fill:var(--fg); font-family:"Segoe UI", system-ui, sans-serif; }
+  svg .muted { fill:var(--muted); }
+  svg .box { fill:var(--card); stroke:var(--line); stroke-width:1.5; }
+  svg .accent { stroke:var(--accent); }
+  svg .arrow { stroke:var(--accent); stroke-width:2; fill:none; marker-end:url(#arrow); }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; }
+  dt { font-weight:600; }
+  ul { padding-left:22px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Folder lock switch and no MausBot Cloud</h1>
+<p class="lede">Core Bot Windows host, 12 December 2026. Developer notes for <code>Native/Folder_Lock.patch</code> and the <code>cloudOffersAllowed()</code> transform.</p>
+
+<h2>In plain words</h2>
+<div class="cards">
+  <div class="card"><b class="tag">Gone</b><br>Core Bot no longer tries to sell MausBot Cloud. The "Get Core Bot updates?" email box, the Cloud offer popup, the plan slides in What's new, "Add a Cloud" in the menu and the Cloud checkout are all switched off by one change. Settings also drops "Your account: Not signed in" and "Plan &amp; billing": Core Bot now runs upstream's own open source desktop mode, which hands the page no Cloud account, plan, Cloud backup or organization controls.</div>
+  <div class="card"><b class="tag">New switch</b><br><b>Settings → Privacy and security → Security → Lock Core Bot's folders to this Windows account.</b> When on, only you, Windows itself and administrators can open or change Core Bot's files. Other accounts on this PC are shut out. Turn it off and everything goes back to how it was.</div>
+  <div class="card"><b class="tag">Status</b><br>Built, tested, pushed and live: Core Bot was restarted with your OK. The switch starts off; you choose when to turn it on.</div>
+</div>
+
+<h2>What "locked" means for one folder</h2>
+<p>A Windows folder has an access list: who may read it and who may change it. Normally a folder copies ("inherits") that list from the drive above it. On drive V: that list lets every signed in account change files. Locking gives the folder its own short list instead.</p>
+<svg viewBox="0 0 960 300" role="img" aria-label="Access list before and after locking">
+  <rect class="box" x="10" y="10" width="455" height="280" rx="12"/>
+  <text x="30" y="42" font-size="17" font-weight="600">Before (today, inherited from V:)</text>
+  <text x="30" y="80" font-size="15">you (this account)</text><text x="300" y="80" font-size="15" class="muted">full control</text>
+  <text x="30" y="110" font-size="15">SYSTEM (Windows)</text><text x="300" y="110" font-size="15" class="muted">full control</text>
+  <text x="30" y="140" font-size="15">Administrators</text><text x="300" y="140" font-size="15" class="muted">full control</text>
+  <rect x="22" y="152" width="430" height="34" rx="6" fill="#b3261e" fill-opacity="0.12"/>
+  <text x="30" y="175" font-size="15">Authenticated Users (every account)</text><text x="330" y="175" font-size="15" class="muted">modify</text>
+  <rect x="22" y="190" width="430" height="34" rx="6" fill="#a15c00" fill-opacity="0.12"/>
+  <text x="30" y="213" font-size="15">Users (every account)</text><text x="330" y="213" font-size="15" class="muted">read, run</text>
+  <text x="30" y="262" font-size="13.5" class="muted">Includes CodexSandboxOffline, CodexSandboxOnline, LANDrive</text>
+  <path class="arrow" d="M470 150 L500 150"/>
+  <rect class="box accent" x="505" y="10" width="445" height="280" rx="12"/>
+  <text x="525" y="42" font-size="17" font-weight="600">After locking (own list, nothing inherited)</text>
+  <text x="525" y="80" font-size="15">you (this account)</text><text x="790" y="80" font-size="15" class="muted">full control</text>
+  <text x="525" y="110" font-size="15">SYSTEM (Windows)</text><text x="790" y="110" font-size="15" class="muted">full control</text>
+  <text x="525" y="140" font-size="15">Administrators</text><text x="790" y="140" font-size="15" class="muted">full control</text>
+  <text x="525" y="190" font-size="15" class="muted">Every other account: no access</text>
+  <text x="525" y="262" font-size="13.5" class="muted">Files and folders below inherit exactly these three</text>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6d3fd1"/></marker></defs>
+</svg>
+<table>
+  <tr><th>Folder</th><th>Here</th><th>Holds</th></tr>
+  <tr><td>Workspace</td><td><code>V:\Core_Bot_Trial_Data</code></td><td>bots, chats, memory, <code>credentials.bin</code> (3,000 subfolders)</td></tr>
+  <tr><td>Window profile</td><td><code>V:\Core_Bot_Windows_Profile</code></td><td>the app window's browser profile and cache (25 subfolders)</td></tr>
+  <tr><td>Program</td><td><code><build drive>\Build\Core_Bot_Windows_Host_Branded_20261212</code></td><td>the app itself (packaged builds only)</td></tr>
+</table>
+<p>No subfolder in the workspace or the profile blocks inheritance (0 of 3,000 and 0 of 25), so the lock reaches every file. All three folders hold only inherited entries today, so unlocking (a reset to inherited access) restores them exactly.</p>
+
+<h2>How the switch reaches Windows</h2>
+<svg viewBox="0 0 960 250" role="img" aria-label="Call path from the Settings switch to icacls">
+  <g font-size="14">
+    <rect class="box" x="10" y="20" width="170" height="78" rx="10"/><text x="24" y="48" font-weight="600">Settings switch</text><text x="24" y="70" class="muted">FolderLockRow.tsx</text><text x="24" y="88" class="muted">shows each folder</text>
+    <rect class="box" x="205" y="20" width="175" height="78" rx="10"/><text x="219" y="48" font-weight="600">preload.cjs</text><text x="219" y="70" class="muted">own page only</text><text x="219" y="88" class="muted">real click only</text>
+    <rect class="box" x="405" y="20" width="160" height="78" rx="10"/><text x="419" y="48" font-weight="600">main.mjs IPC</text><text x="419" y="70" class="muted">guard: localOnly</text><text x="419" y="88" class="muted">folder-lock:set</text>
+    <rect class="box" x="590" y="20" width="175" height="78" rx="10"/><text x="604" y="48" font-weight="600">folder-lock.mjs</text><text x="604" y="70" class="muted">one change at a time</text><text x="604" y="88" class="muted">reads folders back</text>
+    <rect class="box accent" x="790" y="20" width="160" height="78" rx="10"/><text x="804" y="48" font-weight="600">icacls.exe</text><text x="804" y="70" class="muted">hidden, no shell</text><text x="804" y="88" class="muted">fixed arguments</text>
+    <path class="arrow" d="M180 59 L203 59"/><path class="arrow" d="M380 59 L403 59"/><path class="arrow" d="M565 59 L588 59"/><path class="arrow" d="M765 59 L788 59"/>
+  </g>
+  <g font-size="13.5" font-family="Consolas, monospace">
+    <text x="20" y="150">lock:   &lt;folder&gt; /reset /Q</text>
+    <text x="20" y="174">        &lt;folder&gt; /inheritance:r /grant:r &lt;DOMAIN\user&gt;:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /Q</text>
+    <text x="20" y="206">unlock: &lt;folder&gt; /reset /Q</text>
+  </g>
+</svg>
+<ul>
+  <li><code>lockableFolder()</code> refuses relative paths, drive roots, the home folder itself and anything inside <code>%WINDIR%</code>; a path listed twice is covered once.</li>
+  <li>"Locked" is read from icacls's own listing: nothing inherited (no <code>(I)</code>), this account has its own entry, at most three entries.</li>
+  <li>A folder Windows refuses to change is returned in <code>failed</code>; the row says so and shows the folder as it really is.</li>
+  <li>icacls gets up to 10 minutes per call, because Windows rewrites inherited entries on every file below a large folder.</li>
+</ul>
+
+<h2>Why the Cloud dialog still showed</h2>
+<p>Earlier today the "Keep your bots working with MausBot Cloud" popup was removed by making promotions opt in (commits <code>de8536c</code> and <code>b731646</code>). The "Get Core Bot updates?" email dialog seen at 11:24 is a different path: <code>updates-consent.mjs</code> never reads the promotions flag. It asks <code>cloudOffersAllowed()</code>, the same switch upstream uses for the Cloud offer, What's new plan slides, Add a Cloud and the checkout. <code>Prepare.py</code> now makes that switch answer <code>false</code>:</p>
+<pre>function cloudOffersAllowed() {
+  // Core Bot sells no MausBot Cloud: no Cloud offers, no Add a Cloud, no checkout and no update emails.
+  return false;
+}</pre>
+
+<h2>Files</h2>
+<table>
+  <tr><th>Where</th><th>Change</th></tr>
+  <tr><td><code>Native/Prepare.py</code></td><td><code>CLOUD_OFFERS_OLD</code> / <code>CLOUD_OFFERS_NEW</code> in the <code>DESKTOP_MAIN</code> transform.</td></tr>
+  <tr><td><code>Native/Prepare.py</code></td><td><code>COMPANY_DESKTOP_OLD</code> / <code>COMPANY_DESKTOP_NEW</code>, all 3 places: pages start without <code>--omb-company-desktop=1</code>, so preload hands them no Cloud bridges.</td></tr>
+  <tr><td><code>Native/Launch.py</code></td><td><code>OMB_DISABLE_ANNOUNCEMENTS=1</code> beside <code>OMB_OFF_THE_GRID=1</code>, <code>OMB_TELEMETRY=0</code>, <code>OMB_DAILY_CHECKIN=0</code>, <code>DO_NOT_TRACK=1</code>.</td></tr>
+  <tr><td><code>Native/Folder_Lock.patch</code></td><td>New, after <code>Core_Awareness.patch</code> in <code>NATIVE_PATCHES</code>: <code>electron/folder-lock.mjs</code>, its node test, <code>src/components/FolderLockRow.tsx</code>, wiring in <code>main.mjs</code>, <code>preload.cjs</code>, <code>ogb.d.ts</code>, the Privacy page and Settings search; 11 strings in English and all 18 language packs, their <code>source-hashes.json</code> entries, and the regenerated <code>shared/settings-places.ts</code> (29 files).</td></tr>
+  <tr><td><code>Native/Apply_Security_Overrides.py</code></td><td>Lists <code>Folder_Lock.patch</code> after <code>Core_Awareness.patch</code>.</td></tr>
+  <tr><td><code>Tests/test_core_bot_no_cloud.py</code></td><td>The switch answers no; the transform uses it.</td></tr>
+  <tr><td><code>Tests/test_folder_lock_patch.py</code></td><td>Follows Core Awareness; adds its files; icacls hidden without a shell; only the three principals; roots refused; guarded; on the Privacy and security page and in search; English word rules kept; every language has the keys with hashes of the English; the places bots cite are regenerated.</td></tr>
+</table>
+
+<h2>Verification</h2>
+<table>
+  <tr><th>Check</th><th>Result</th></tr>
+  <tr><td><code>node --test electron/folder-lock.node-test.mjs</code></td><td class="ok">8 of 8 pass</td></tr>
+  <tr><td>Real icacls on a scratch folder</td><td class="ok">locked to Administrators, SYSTEM and this account, each <code>(OI)(CI)(F)</code>, nothing inherited; a file inside inherited exactly those; unlock restored inherited entries</td></tr>
+  <tr><td><code>tsc -b</code>, full UI project</td><td class="ok">0 errors</td></tr>
+  <tr><td><code>oxlint --deny-warnings</code>, changed files</td><td class="ok">clean</td></tr>
+  <tr><td><code>vite build</code></td><td class="ok">built in 1 min 57 s; switch present in the Privacy page, Settings search and English pack</td></tr>
+  <tr><td>Full <code>Prepare.py</code> staging from the merged branch</td><td class="ok">every native patch applies, <code>Folder_Lock.patch</code> last; <code>cloudOffersAllowed()</code> returns <code>false</code></td></tr>
+  <tr><td>Python suite (<code>unittest discover -s Tests</code>)</td><td class="ok">281 run, 24 skipped, all pass (after the translation update)</td></tr>
+  <tr><td>Wording, translation and Settings tests (vitest) in a staged tree with every native patch</td><td class="ok">28 fail with the patch, 30 without it. The 28 fail the same way without it (other patches' untranslated <code>coreBot.basaltVision.*</code> keys and older Settings DOM tests); the patch fixes <code>settings-places.test.ts</code> and <code>SettingsModal.keys.dom.test.ts</code>.</td></tr>
+  <tr><td>Final staging from the committed files</td><td class="ok"><code>Prepare.py</code> exit 0; Core Awareness and the folder lock both present; 8 of 8 lock tests pass inside the staged tree</td></tr>
+  <tr><td>Live app after restart</td><td class="ok">Privacy and security page shows the Security group; all three folders read "Open to other accounts"; both page processes start without <code>--omb-company-desktop=1</code>; promotions off, off the grid on, usage data and daily check in off</td></tr>
+</table>
+
+<h2>Live state and backups</h2>
+<dl>
+  <dt>Deployed</dt><dd><code>resources\ui</code> (new build copied over, old hashed assets kept), <code>resources\app\electron\folder-lock.mjs</code>, wiring in <code>main.mjs</code> and <code>preload.cjs</code>.</dd>
+  <dt>Backups</dt><dd><code><build drive>\Build\Core_Bot_Windows_Host_Branded_20261212\backup-20261212\</code>: <code>main.mjs.before-cloud-off</code>, <code>main.mjs.before-folder-lock</code>, <code>preload.cjs.before-folder-lock</code>, <code>ui-before-folder-lock\</code>.</dd>
+  <dt>Restarts</dt><dd>With the owner's OK at 14:41, and again at 14:45 for the company desktop flag. Both changes are live. The switch starts off.</dd>
+</dl>
+
+<h2>Limits</h2>
+<ul>
+  <li>Administrators keep full access, and anything running as your own account can still read and change these folders. The lock keeps out other accounts on the PC; it is not protection against malware running as you.</li>
+  <li>Not covered: the launcher in <code><install folder>\Start_Menu_Launcher</code> and the Codex worktree.</li>
+  <li>Sessions that run as another account (for example a Codex sandbox) lose access while the lock is on. Turn it off first if such a session must work on the install.</li>
+</ul>
+
+<h2>Rollback</h2>
+<ul>
+  <li>Turn the switch off, or run <code>icacls "&lt;folder&gt;" /reset</code> on each folder.</li>
+  <li>Source: drop <code>Folder_Lock.patch</code> from <code>NATIVE_PATCHES</code>; revert the <code>CLOUD_OFFERS_*</code> transform.</li>
+  <li>Host: restore the files from <code>backup-20261212</code>.</li>
+</ul>
+</main>
+</body>
+</html>

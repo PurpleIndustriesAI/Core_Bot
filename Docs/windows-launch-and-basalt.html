@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Bot Windows launch and Basalt</title>
+<style>
+:root{color-scheme:light dark;--paper:#faf8fd;--ink:#231c2c;--line:#c6bad2;--accent:#5d2e8c;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--paper:#17121e;--ink:#f0eafa;--line:#605071;--accent:#d6abff;--card:#21192a}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+main{max-width:850px;margin:auto;padding:clamp(16px,5vw,52px)}header{border-bottom:2px solid var(--accent)}
+h1{font-size:clamp(2rem,6vw,3.1rem);line-height:1.12;margin:0 0 1rem}h2{line-height:1.2;margin:1.5rem 0 .6rem}
+a{color:var(--accent);text-underline-offset:.2em}figure{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:1.5rem 0;padding:12px}
+svg{width:100%;height:auto;color:var(--accent)}figcaption{padding:.3rem 0 0}table{width:100%;border-collapse:collapse}
+td,th{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:.65rem}th:first-child{width:33%}
+footer{margin-top:1.6rem}code{overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<header>
+<h1>Windows launch and Basalt</h1>
+<p>On 12 December 2026, Core Bot went from four workspace windows to one on Windows. Reopening it through Start reused the same window and left the server running. Basalt returned the expected reply to an isolated Core Bot test over the paired RAC connection.</p>
+</header>
+<figure>
+<svg viewBox="0 0 520 100" role="img" aria-labelledby="count-title">
+<title id="count-title">Four legacy Core Bot windows were replaced by one registered workspace window.</title>
+<g fill="none" stroke="currentColor" stroke-width="2.5">
+<rect x="20" y="20" width="44" height="34" rx="5"/><rect x="73" y="20" width="44" height="34" rx="5"/>
+<rect x="126" y="20" width="44" height="34" rx="5"/><rect x="179" y="20" width="44" height="34" rx="5"/>
+<path d="M267 38h65m-8-9 9 9-9 9"/><rect x="403" y="20" width="44" height="34" rx="5"/>
+</g>
+<g fill="currentColor" font-family="system-ui,sans-serif" font-size="17" text-anchor="middle">
+<text x="122" y="82">4 legacy windows</text><text x="425" y="82">1 workspace window</text>
+</g>
+</svg>
+<figcaption>Two Start launches then reused the registered window.</figcaption>
+</figure>
+<section>
+<h2>Open Core Bot</h2>
+<p>Open <strong>Core Bot</strong> from Windows Start. Keep the same registered Brave app and paired profile when updating the launcher. Reopening Core Bot brings back its current page. Use <strong>Core Bot Sign In</strong> when a fresh pairing code is needed. The pairing flow opens in a browser tab.</p>
+<p>For a Windows source setup, follow the <a href="native-desktop.html">native desktop installation guide</a>. Package <code>Native/Windows_App_Window.py</code> alongside the desktop launcher. Pass <code>open_or_reuse</code> the Brave executable, the installed shortcut's <code>--app-id</code>, the exact registered <code>AppUserModelID</code>, and the launcher callback. Check the registered identity using <code>Get-StartApps</code>. The callback receives the registered app arguments and launches Brave with that argument list. The manifest asks supporting browsers to focus the existing app window. <a href="https://developer.chrome.com/docs/web-platform/launch-handler/">Chrome launch handler documentation</a></p>
+</section>
+<section>
+<h2>Use Basalt through RAC</h2>
+<p>Choose <strong>Basalt via RAC</strong> and <strong>qwen4-35b-a3b</strong> for local inference. Keep the existing paired grant and use the RAC Bridge loopback endpoint. Core Bot reads the serving window from the authenticated catalog. For long conversations it can fit the request before sending. If the provider still refuses a request for size, Core Bot can retry with a smaller copy of the history.</p>
+</section>
+<section>
+<h2>Verification</h2>
+<table><thead><tr><th scope="col">Check</th><th scope="col">Result</th></tr></thead><tbody>
+<tr><td>Windows workspace windows</td><td>Four legacy windows were identified and closed after checking their origin and empty composers. One registered workspace window remained.</td></tr>
+<tr><td>Windows Start</td><td>Two launches through the installed shortcut reused the same window and server process.</td></tr>
+<tr><td>Basalt serving window</td><td>The earlier refusal involved 40,144 prompt tokens and 3,056 reply tokens in 32,768. The live catalog later reported 102,400.</td></tr>
+<tr><td>Isolated Core Bot</td><td>A synthetic 40,102 character message returned the exact expected reply through Basalt in 9.7 seconds.</td></tr>
+<tr><td>Source regressions</td><td>Five Windows launch tests and 92 driver tests passed. The full Python suite reported five existing Windows fixture errors and 21 skips.</td></tr>
+</tbody></table>
+<p>Windows looks up the Brave executable and registered application identity before reusing a window. The launch check and browser creation share a Windows mutex. An ordinary browser tab or an independently installed profile has its own scope. The Basalt test used synthetic data and the existing paired connection. Provider credentials stay in the local authorization path.</p>
+</section>
+<footer><a href="windows-launch-and-basalt.md">Markdown guide</a></footer>
+</main></body></html>

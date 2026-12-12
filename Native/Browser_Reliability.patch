@@ -1,0 +1,1339 @@
+From 8ddc67622b77cf49ef4c0ed1dfc305f2ebe448df Mon Sep 17 00:00:00 2001
+From: PurpleIndustriesAI
+ <329276754+PurpleIndustriesAI@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 20:40:37 -0800
+Subject: [PATCH 1/3] fix(browser): keep typing through a frozen server and
+ stop the PATH scan freezes
+
+The live view's input queue gave up after 32 unsent inputs, about 11 to 16
+typed letters. The server's main thread froze for 10 s or more several times
+an hour, so the panel showed "Browser input stopped" and threw away the rest:
+262 inputs on 11 Dec. The queue now keeps 512 (LIVE_QUEUE_LIMIT) and sends
+them in order once the server answers. Server caps are unchanged.
+
+One freeze cause was the engine lookup: findCliCandidates and whichWin stat
+every PATH folder with every PATHEXT name, 600 to 700 stats per program on the
+main thread. They now read each PATH folder once, keep the listing for 2 s on
+a monotonic clock (exFAT does not update a folder's mtime), skip names the
+folder does not hold and still stat a hit. Names fold case and Unicode form;
+an unlistable folder falls back to a stat per name. A lookup burst went from
+1717 ms to 45 ms on a 61 folder Windows PATH.
+
+Tests: PATH order, removal and reset, case, unlistable folder, whichWin; queue
+overflow and a 150 letter stall; a real browser e2e that suspends the fixture
+server for 11 s while 72 letters are typed (all reach the page, no drops).
+---
+ scripts/testing/browser-input.e2e.test.ts | 65 ++++++++++++++++++-
+ server/env-path.test.ts                   | 78 +++++++++++++++++++++++
+ server/env-path.ts                        | 41 +++++++++++-
+ src/lib/browser-control.ts                |  3 +-
+ src/lib/browser-stream-v1.test.ts         | 23 ++++++-
+ src/lib/browser-stream-v1.ts              |  8 ++-
+ 6 files changed, 208 insertions(+), 10 deletions(-)
+
+diff --git a/scripts/testing/browser-input.e2e.test.ts b/scripts/testing/browser-input.e2e.test.ts
+index 30e8ed4..4d0baeb 100644
+--- a/scripts/testing/browser-input.e2e.test.ts
++++ b/scripts/testing/browser-input.e2e.test.ts
+@@ -2,7 +2,7 @@
+ // its Chrome, the live view's event stream and action requests as the app sends them, and the bot's tools as a model
+ // calls them. The page reports what it saw to this test's own server. Runs when agent-browser resolves (tools directory,
+ // OMB_AGENT_BROWSER_PATH or PATH) or OMB_UI_E2E=1 asks for the download; otherwise skipped.
+-import { execFile } from "node:child_process";
++import { execFile, spawn } from "node:child_process";
+ import { readFileSync, writeFileSync } from "node:fs";
+ import { createServer, type Server } from "node:http";
+ import { join } from "node:path";
+@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed } from "vitest"
+ import { resolveAgentBrowserBinary } from "../../server/browser-engine.ts";
+ import type { PreviewStreamInput } from "../../src/lib/browser-stream-client.ts";
+ import { liveAction } from "../../src/lib/browser-live-action.ts";
++import { createLiveInputQueue } from "../../src/lib/browser-stream-v1.ts";
+ import { launchVerificationServer, runControlOmb, type VerificationServer } from "../control-omb.ts";
+ import { ensureUiBrowser, UI_TOOLS_DIR } from "./control-omb-ui.ts";
+ 
+@@ -75,6 +76,29 @@ function keys(letter: string): Body[] {
+   return [action({ ...key, action: "down", text: letter }), action({ ...key, action: "up" })];
+ }
+ 
++/** Stops every thread of the server's process for `ms`, as a main thread held in a synchronous call does: its sockets stay
++ * open, requests wait in the kernel, timers fire late. Windows has no SIGSTOP; ntdll's NtSuspendProcess is its counterpart. */
++function freezeProcess(pid: number, ms: number): { frozen: Promise<void>; thawed: Promise<void> } {
++  if (process.platform !== "win32") {
++    process.kill(pid, "SIGSTOP");
++    return { frozen: Promise.resolve(), thawed: new Promise((resolve) => setTimeout(() => { process.kill(pid, "SIGCONT"); resolve(); }, ms)) };
++  }
++  const script = [
++    `Add-Type -Namespace OmbE2e -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'`,
++    `$p = [Diagnostics.Process]::GetProcessById(${Math.trunc(pid)})`,
++    `if ([OmbE2e.Nt]::NtSuspendProcess($p.Handle) -ne 0) { exit 3 }`,
++    `[Console]::Out.WriteLine('frozen'); [Console]::Out.Flush()`,
++    `try { Start-Sleep -Milliseconds ${Math.trunc(ms)} } finally { [void][OmbE2e.Nt]::NtResumeProcess($p.Handle) }`,
++  ].join("; ");
++  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
++  const frozen = new Promise<void>((resolve, reject) => {
++    child.stdout.on("data", (chunk: Buffer) => { if (chunk.toString().includes("frozen")) resolve(); });
++    child.on("exit", (code) => reject(new Error(`freezing the server failed with exit code ${code}`)));
++  });
++  const thawed = new Promise<void>((resolve, reject) => child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`thawing the server failed with exit code ${code}`))));
++  return { frozen, thawed };
++}
++
+ describe("input to a page on the default browser engine", () => {
+   let pages: Server;
+   let base = "";
+@@ -278,6 +302,45 @@ describe("input to a page on the default browser engine", () => {
+     }
+   }, 300_000);
+ 
++  run("a person keeps typing through an 11 s server freeze, and every key reaches the page in order with nothing dropped", async () => {
++    showServerLog();
++    const { view, post, click, close } = await holdPage();
++    try {
++      await click(NAME);
++      seen.length = 0;
++      const dropsBefore = dropLines().length;
++      const errors: string[] = [];
++      const drops: string[] = [];
++      let slowest = 0;
++      // The panel's own queue, sending as the panel does: each request numbered, an error carrying its HTTP status.
++      const queue = createLiveInputQueue(async (body, requestId) => {
++        const started = Date.now();
++        const answer = await post({ ...body, requestId });
++        slowest = Math.max(slowest, Date.now() - started);
++        if (answer.status !== 200) throw Object.assign(new Error(answer.body?.error ?? `HTTP ${answer.status}`), { status: answer.status });
++      }, (cause) => errors.push(cause instanceof Error ? cause.message : String(cause)), () => view.inputBatch, (reason) => drops.push(reason));
++      const typed = "apersontypedthiswhiletheserverwasfrozenforelevensecondsandnothingwaslost";
++      const freeze = freezeProcess(fixture.info.pid, 11_000);
++      await freeze.frozen;
++      for (const [at, letter] of [...typed].entries()) {
++        for (const body of keys(letter)) queue.enqueue(body);
++        queue.enqueue(mouse("move", { x: NAME.x + (at % 7), y: NAME.y }));
++        await new Promise((resolve) => setTimeout(resolve, 35));
++      }
++      const queuedWhileFrozen = queue.size();
++      await freeze.thawed;
++      await queue.settle();
++      await expect.poll(() => seen.filter((entry) => entry?.startsWith("input:")).at(-1), { timeout: 30_000, interval: 100 }).toBe(`input:${typed}`);
++      expect({ errors, drops, newDropLines: dropLines().slice(dropsBefore) }).toEqual({ errors: [], drops: [], newDropLines: [] });
++      expect(queuedWhileFrozen).toBeGreaterThan(32);
++      expect(slowest).toBeGreaterThan(9_000);
++      console.log(`typed ${typed.length} letters (${queuedWhileFrozen} inputs queued) during the freeze; slowest request ${slowest} ms; all reached the page`);
++    } finally {
++      await post({ type: "release" }).catch(() => undefined);
++      close();
++    }
++  }, 300_000);
++
+   run("a person's press on a dropdown list shows its options in the view, and the option chosen reaches the page", async () => {
+     showServerLog();
+     const { view, post, click, close } = await holdPage();
+diff --git a/server/env-path.test.ts b/server/env-path.test.ts
+index 69d9096..205a974 100644
+--- a/server/env-path.test.ts
++++ b/server/env-path.test.ts
+@@ -14,6 +14,7 @@ import {
+   resetPathCacheForTests,
+   splitCliString,
+   userHome,
++  whichWin,
+ } from "./env-path.ts";
+ import { resolveCli } from "./procs.ts";
+ import { removeTempDir } from "./testing/cleanup.ts";
+@@ -894,6 +895,83 @@ describe("resolveCli with wrapper commands", () => {
+   });
+ });
+ 
++describe("findCliCandidates", () => {
++  afterEach(() => resetPathCacheForTests());
++  const exe = process.platform === "win32" ? ".CMD" : "";
++
++  it("finds every copy in PATH order, and none in a folder that does not exist", async () => {
++    const dir = mkdtempSync(join(tmpdir(), "omb-find-cli-"));
++    try {
++      const [first, second, missing] = ["first", "second", "missing"].map((name) => join(dir, name));
++      mkdirSync(first); mkdirSync(second);
++      for (const folder of [first, second]) writeFileSync(join(folder, `omb-find-me${exe}`), "", { mode: 0o755 });
++      const path = [missing, second, first].join(delimiter);
++      expect(findCliCandidates("omb-find-me", path)).toEqual([join(second, `omb-find-me${exe}`), join(first, `omb-find-me${exe}`)]);
++      expect(findCliCandidates("omb-not-there", path)).toEqual([]);
++    } finally {
++      await removeTempDir(dir);
++    }
++  });
++
++  it("stops finding a program removed since its folder was read, and finds one added once the PATH cache resets", async () => {
++    const dir = mkdtempSync(join(tmpdir(), "omb-find-cli-"));
++    try {
++      writeFileSync(join(dir, `omb-gone${exe}`), "", { mode: 0o755 });
++      expect(findCliCandidates("omb-gone", dir)).toHaveLength(1);
++      rmSync(join(dir, `omb-gone${exe}`));
++      expect(findCliCandidates("omb-gone", dir)).toEqual([]);
++      writeFileSync(join(dir, `omb-new${exe}`), "", { mode: 0o755 });
++      resetPathCache();
++      expect(findCliCandidates("omb-new", dir)).toEqual([join(dir, `omb-new${exe}`)]);
++    } finally {
++      await removeTempDir(dir);
++    }
++  });
++
++  it.skipIf(process.platform !== "win32")("matches a program whatever the case of its name or extension", async () => {
++    const dir = mkdtempSync(join(tmpdir(), "omb-find-cli-"));
++    try {
++      writeFileSync(join(dir, "Omb-Mixed.cmd"), "");
++      expect(findCliCandidates("omb-mixed", dir)).toEqual([join(dir, "omb-mixed.CMD")]);
++    } finally {
++      await removeTempDir(dir);
++    }
++  });
++
++  posixIt("still finds a program in a folder it may run from but not list", async () => {
++    const dir = mkdtempSync(join(tmpdir(), "omb-find-cli-"));
++    const hidden = join(dir, "hidden");
++    try {
++      mkdirSync(hidden);
++      writeFileSync(join(hidden, "omb-unlisted"), "", { mode: 0o755 });
++      chmodSync(hidden, 0o111);
++      expect(findCliCandidates("omb-unlisted", hidden)).toEqual([join(hidden, "omb-unlisted")]);
++    } finally {
++      chmodSync(hidden, 0o755);
++      await removeTempDir(dir);
++    }
++  });
++});
++
++describe.skipIf(process.platform !== "win32")("whichWin", () => {
++  afterEach(() => resetPathCacheForTests());
++
++  it("passes over a folder holding only another extension, finds a PATHEXT match whatever its case, and nothing for a name no folder holds", async () => {
++    const dir = mkdtempSync(join(tmpdir(), "omb-which-"));
++    try {
++      const [first, second] = ["first", "second"].map((name) => join(dir, name));
++      mkdirSync(first); mkdirSync(second);
++      writeFileSync(join(first, "omb-which.txt"), "");
++      writeFileSync(join(second, "Omb-Which.CMD"), "");
++      const env = { PATH: [first, second].join(delimiter), PATHEXT: ".EXE;.CMD" };
++      expect(whichWin("omb-which", env)?.toLowerCase()).toBe(join(second, "omb-which.cmd").toLowerCase());
++      expect(whichWin("omb-which-not-there", env)).toBeNull();
++    } finally {
++      await removeTempDir(dir);
++    }
++  });
++});
++
+ describe("registerPathDir", () => {
+   afterEach(() => resetPathCacheForTests());
+ 
+diff --git a/server/env-path.ts b/server/env-path.ts
+index ef88639..8a92cc5 100644
+--- a/server/env-path.ts
++++ b/server/env-path.ts
+@@ -78,6 +78,13 @@ let cached: string | null = null;
+ let probed = false;
+ let loginShellPath: string | null = null;
+ 
++/** What each PATH folder held when a lookup last read it, keyed by `fileNameKey`; null where the folder could not be
++ * listed. Lookups in a burst share one read per folder. Kept by age, because exFAT does not touch a folder's modified
++ * time when a file is added to it. */
++const PATH_LISTING_MS = 2_000;
++const PATH_LISTING_LIMIT = 512;
++const pathListings = new Map<string, { at: number; names: ReadonlySet<string> | null }>();
++
+ // App-managed dirs (its own npm prefix) go first, so an engine installed there wins over an older copy.
+ const registeredDirs: string[] = [];
+ 
+@@ -107,6 +114,7 @@ export function registerFallbackPathDir(dir: string): void {
+ export function resetPathCache(): void {
+   cached = null;
+   probed = false;
++  pathListings.clear();
+ }
+ 
+ /** The folders under `home` that CLI installers put programs in, which exist: a boxed process's own PATH keeps them. */
+@@ -204,6 +212,7 @@ export function resetPathCacheForTests(): void {
+   loginShellPath = null;
+   registeredDirs.length = 0;
+   fallbackDirs.length = 0;
++  pathListings.clear();
+ }
+ 
+ /** Windows CLIs keep state under USERPROFILE; a HOME leaking in from a POSIX-flavoured shell is not it. */
+@@ -223,9 +232,12 @@ export function findCliCandidates(name: string, path: string = augmentedPath()):
+   if (/[/\\]/.test(name) || /^[a-zA-Z]:/.test(name)) return [name];
+   const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
+   const out: string[] = [];
++  const now = performance.now();
+   for (const dir of path.split(delimiter)) {
+     if (!dir) continue;
++    const names = pathListing(dir, now);
+     for (const ext of exts) {
++      if (!mayHold(names, name + ext)) continue;
+       const p = join(dir, name + ext);
+       if (existsSync(p)) {
+         out.push(p);
+@@ -236,6 +248,28 @@ export function findCliCandidates(name: string, path: string = augmentedPath()):
+   return out;
+ }
+ 
++/** Folded on every platform: Windows and macOS match file names case-insensitively, and macOS also across Unicode
++ * normalization. A name a case-sensitive folder does not hold still passes here; the stat after it decides. */
++const fileNameKey = (file: string): string => file.normalize("NFC").toLowerCase();
++
++const mayHold = (names: ReadonlySet<string> | null, file: string): boolean => names === null || names.has(fileNameKey(file));
++
++/** `now` is monotonic, so a wall clock set back cannot keep a listing fresh. A folder that does not exist lists as empty. */
++function pathListing(dir: string, now: number): ReadonlySet<string> | null {
++  const kept = pathListings.get(dir);
++  if (kept && now - kept.at < PATH_LISTING_MS) return kept.names;
++  let names: ReadonlySet<string> | null;
++  try {
++    names = new Set(readdirSync(dir).map(fileNameKey));
++  } catch (error) {
++    const code = (error as NodeJS.ErrnoException).code;
++    names = code === "ENOENT" || code === "ENOTDIR" ? new Set() : null;
++  }
++  if (pathListings.size >= PATH_LISTING_LIMIT) pathListings.clear();
++  pathListings.set(dir, { at: now, names });
++  return names;
++}
++
+ // Windows: libuv ignores PATHEXT, Node refuses to spawn a .cmd without shell:true since CVE-2024-27980, and there is no #!.
+ // shell:true is out (cmd would mangle the JSON drivers pass in argv), so npm .cmd shims resolve to what they wrap, node
+ // shebang scripts to `node <script>`, and a PowerShell -File .cmd to powershell.exe plus its sibling .ps1. An unknown
+@@ -280,15 +314,16 @@ function isFile(p: string): boolean {
+ export function whichWin(cli: string, env?: NodeJS.ProcessEnv): string | null {
+   const exts = ((env ?? process.env).PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+   // npm installs both `claude` (a sh script) and `claude.cmd`; an extensionless name is not runnable on Windows.
+-  const probe = (base: string) => {
++  const probe = (base: string, names: ReadonlySet<string> | null = null) => {
+     const order = extname(base) ? [base, ...exts.map((e) => base + e)] : [...exts.map((e) => base + e), base];
+-    return order.find(isFile) ?? null;
++    return order.find((p) => mayHold(names, basename(p)) && isFile(p)) ?? null;
+   };
+   if (/[\\/]/.test(cli) || /^[a-zA-Z]:/.test(cli)) return probe(cli);
+   const path = env ? (env.PATH ?? env.Path ?? "") : augmentedPath();
++  const now = performance.now();
+   for (const dir of path.split(delimiter)) {
+     if (!dir) continue;
+-    const hit = probe(join(dir, cli));
++    const hit = probe(join(dir, cli), pathListing(dir, now));
+     if (hit) return hit;
+   }
+   return null;
+diff --git a/src/lib/browser-control.ts b/src/lib/browser-control.ts
+index 05e8018..5cad0a4 100644
+--- a/src/lib/browser-control.ts
++++ b/src/lib/browser-control.ts
+@@ -24,7 +24,8 @@ export const BROWSER_HAND_BACK_MS = 8_000;
+ export const BROWSER_TAKE_NOTICE_MS = 300;
+ /** The server drains bot work for up to 15 s before a person's takeover. */
+ const TAKE_TIMEOUT_MS = 20_000;
+-// The v1 queue halts beyond 32 unsent inputs, and a slow take can buffer more.
++// A take's buffered inputs go to the transport this many at a time, each lot sent before the next, so a long buffer
++// never fills the transport's queue.
+ const FLUSH_BATCH = 16;
+ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
+ const DISCRETE_KEYS = new Set(["Backspace", "Enter", "Tab", "Escape", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+diff --git a/src/lib/browser-stream-v1.test.ts b/src/lib/browser-stream-v1.test.ts
+index 057d013..a2099c9 100644
+--- a/src/lib/browser-stream-v1.test.ts
++++ b/src/lib/browser-stream-v1.test.ts
+@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ 
+ import type { PreviewStreamEvents } from "./browser-stream-client";
+ import { createBrowserControl } from "./browser-control";
+-import { browserFrameSize, createLiveInputQueue, createLiveStreamClient, jpegSize, liveAction, liveControl } from "./browser-stream-v1";
++import { browserFrameSize, createLiveInputQueue, createLiveStreamClient, jpegSize, LIVE_QUEUE_LIMIT, liveAction, liveControl } from "./browser-stream-v1";
+ 
+ const deferred = () => {
+   let resolve!: () => void;
+@@ -582,7 +582,7 @@ describe("the v1 input queue", () => {
+     const onError = vi.fn();
+     const queue = createLiveInputQueue(send, onError);
+     queue.enqueue(key("keyDown", "held")); queue.enqueue(key("keyUp", "held"));
+-    for (let n = 0; n < 40; n++) queue.enqueue(key("keyDown", String(n)));
++    for (let n = 0; n < LIVE_QUEUE_LIMIT + 8; n++) queue.enqueue(key("keyDown", String(n)));
+     queue.enqueue(up);
+     queue.enqueue({ type: "reload" });
+     expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining("Reconnect the view before typing again") }));
+@@ -592,6 +592,25 @@ describe("the v1 input queue", () => {
+     expect(send.mock.lastCall?.[0]).toEqual(key("keyDown", "after reconnect"));
+   });
+ 
++  it("keeps a sentence typed while the server does not answer, and delivers every key in order once it does", async () => {
++    const stalled = deferred();
++    const send = vi.fn<(body: Record<string, unknown>) => Promise<void>>().mockResolvedValue();
++    send.mockImplementationOnce(() => stalled.promise);
++    const onError = vi.fn();
++    const onDrop = vi.fn();
++    const queue = createLiveInputQueue(send, onError, () => 64, onDrop);
++    const typed = "a person typed this while the server was frozen for ten seconds, every key kept".repeat(2).slice(0, 150);
++    queue.enqueue(key("keyDown", "first"));
++    for (const character of typed) { queue.enqueue(key("keyDown", character)); queue.enqueue(move(character.charCodeAt(0))); queue.enqueue(key("keyUp", character)); }
++    expect(queue.stopped()).toBe(false);
++    stalled.resolve(); await queue.settle();
++    const delivered = send.mock.calls.slice(1).flatMap(([body]) => (body.events as Array<Record<string, unknown>> | undefined) ?? [body]);
++    expect(delivered.filter((body) => body.eventType === "keyDown").map((body) => body.key).join("")).toBe(typed);
++    expect(onError).not.toHaveBeenCalled();
++    expect(onDrop).not.toHaveBeenCalled();
++    expect(send.mock.calls.length).toBeLessThan(16);
++  });
++
+   it("sends every input queued behind a request in the next one where the server takes batches, and commands alone", async () => {
+     const first = deferred();
+     const send = vi.fn<(body: Record<string, unknown>) => Promise<void>>().mockResolvedValue();
+diff --git a/src/lib/browser-stream-v1.ts b/src/lib/browser-stream-v1.ts
+index f15ff5d..794719b 100644
+--- a/src/lib/browser-stream-v1.ts
++++ b/src/lib/browser-stream-v1.ts
+@@ -22,7 +22,9 @@ const RECONNECT_DELAYS = [1_000, 2_000, 4_000, 8_000, 15_000];
+ // The server sends a heartbeat every 10 s: a view that heard nothing for longer lost its stream without an error.
+ const SILENT_MS = 25_000;
+ const SILENCE_CHECK_MS = 5_000;
+-const QUEUE_LIMIT = 32;
++/** Unsent inputs a view keeps before it stops taking more: a few hundred keys, sent in order a few batches at a time once
++ * the server answers again. */
++export const LIVE_QUEUE_LIMIT = 512;
+ /** Under the 32 KB the server reads of one action's body. */
+ const BATCH_BYTES = 24_000;
+ 
+@@ -143,13 +145,13 @@ export function createLiveInputQueue(send: (body: Body, requestId: number) => Pr
+           : { ...body };
+         return;
+       }
+-      if (queue.length >= QUEUE_LIMIT) {
++      if (queue.length >= LIVE_QUEUE_LIMIT) {
+         if (movement(body)) return;
+         const replaceable = queue.findIndex(movement);
+         if (replaceable >= 0) queue.splice(replaceable, 1);
+         else {
+           halt(new Error(t("browser.input.tooSlow")));
+-          if (!afterHalt(body) || queue.length >= QUEUE_LIMIT) {
++          if (!afterHalt(body) || queue.length >= LIVE_QUEUE_LIMIT) {
+             onDrop("queue_full");
+             return;
+           }
+
+From a327956af2aeb7bb7e325dac05cbea0b0d4e04de Mon Sep 17 00:00:00 2001
+From: PurpleIndustriesAI
+ <329276754+PurpleIndustriesAI@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 22:04:25 -0800
+Subject: [PATCH 2/3] fix(upload): give uploads a deadline and treat a closed
+ browser view as cancelled
+
+An upload sent to a server that accepted the connection but never answered (main
+thread frozen, or its data drive detached) waited forever, so the composer card
+stayed on "Uploading..." with no way out.
+
+Each try now has a deadline. Uploads in flight share one link, so the allowance
+is sized from all of their bytes together, at the same pace and base the server
+uses for its own body deadline (now shared in upload-limits), plus 15 s for the
+save. A later upload, or a retry, extends the earlier ones by its bytes. A lapsed
+try goes again once under the same upload id, which the server dedupes, then
+the card shows "The server did not answer the upload in time. Try again." The
+error body is read under the same deadline.
+
+A browser panel closed while its first status read was still running logged an
+AbortError stack and answered 503 "check that the browser engine is installed".
+A command cancelled by the view's own abort now answers 409 view_gone without a
+log line. A real launch failure that lands after the close still logs and resets.
+---
+ packages/phone-protocol/src/upload-limits.ts |   6 +
+ server/body-deadline.ts                      |   7 +-
+ server/browser-live.test.ts                  |  42 +++++++
+ server/browser-live.ts                       |  14 ++-
+ src/lib/composer-attachments.test.ts         | 115 +++++++++++++++++++
+ src/lib/composer-attachments.ts              |  65 ++++++++---
+ src/lib/upload-deadline.ts                   |  59 ++++++++++
+ 7 files changed, 288 insertions(+), 20 deletions(-)
+ create mode 100644 src/lib/upload-deadline.ts
+
+diff --git a/packages/phone-protocol/src/upload-limits.ts b/packages/phone-protocol/src/upload-limits.ts
+index b29f06f..f652e86 100644
+--- a/packages/phone-protocol/src/upload-limits.ts
++++ b/packages/phone-protocol/src/upload-limits.ts
+@@ -6,6 +6,12 @@ export const FILE_MAX_BYTES = 100 * 1024 * 1024;
+  * from memory. Larger files still save and download; they just do not play inline. */
+ export const PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+ export const BROWSER_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
++/** The slowest pace a server still accepts an upload body at: past it a large body is cut off, never held open. */
++export const MIN_UPLOAD_BYTES_PER_SECOND = 128 * 1024;
++/** How long a server waits for an upload body beyond the time its bytes take at the slowest accepted pace. */
++export const UPLOAD_BODY_BASE_MS = 55_000;
++export const uploadPaceMs = (bytes: number): number => Math.ceil((Math.max(0, bytes) / MIN_UPLOAD_BYTES_PER_SECOND) * 1000);
++export const uploadBodyDeadlineMs = (bytes: number): number => UPLOAD_BODY_BASE_MS + uploadPaceMs(bytes);
+ const MEGABYTE = 1024 * 1024;
+ /** A limit in the same whole megabytes the person reads elsewhere ("100 MB"). */
+ export const limitMegabytes = (bytes: number): number => Math.round(bytes / MEGABYTE);
+diff --git a/server/body-deadline.ts b/server/body-deadline.ts
+index 775932a..32fac22 100644
+--- a/server/body-deadline.ts
++++ b/server/body-deadline.ts
+@@ -1,9 +1,8 @@
+ import { userError } from "./user-errors.ts";
++import { UPLOAD_BODY_BASE_MS, uploadPaceMs } from "../shared/upload-limits.ts";
+ import type { IncomingMessage, ServerResponse } from "node:http";
+ 
+-export const BODY_DEADLINE_MS = 55_000;
+-/** The slowest upload still let through: past this pace a large body is cut off, never held open. */
+-const MIN_BODY_BYTES_PER_SECOND = 128 * 1024;
++export const BODY_DEADLINE_MS = UPLOAD_BODY_BASE_MS;
+ const UNKNOWN_LENGTH_BYTES = 32 * 1024 * 1024;
+ const TIMED_OUT_BODY = JSON.stringify({ ...userError("serverError.request.bodyTimeout") });
+ const TIMED_OUT = `HTTP/1.1 408 Request Timeout\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(TIMED_OUT_BODY)}\r\n\r\n${TIMED_OUT_BODY}`;
+@@ -20,7 +19,7 @@ export function holdBodyDeadline(req: IncomingMessage, res: ServerResponse, base
+     const socket = req.socket;
+     if (!res.headersSent && socket.writable) socket.end(TIMED_OUT, () => socket.destroy());
+     else socket.destroy();
+-  }, baseMs + Math.ceil((bytes / MIN_BODY_BYTES_PER_SECOND) * 1000));
++  }, baseMs + uploadPaceMs(bytes));
+   timer.unref();
+   req.once("end", () => clearTimeout(timer));
+   req.once("close", () => clearTimeout(timer));
+diff --git a/server/browser-live.test.ts b/server/browser-live.test.ts
+index e2663e9..7d5ebc6 100644
+--- a/server/browser-live.test.ts
++++ b/server/browser-live.test.ts
+@@ -278,6 +278,48 @@ describe("authenticated browser viewer relay", () => {
+     await expect(refused).rejects.toMatchObject({ status: 503 });
+   });
+ 
++  it("treats a panel closed while it opens as cancelled, not as a browser failure", async () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
++    try {
++      // The status read hangs until the view's abort signal cancels it, as execFile does with `signal`.
++      execute.mockImplementationOnce((_command: string, _args: string[], options: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
++        options.signal?.addEventListener("abort", () => reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError", code: "ABORT_ERR" })), { once: true });
++      }));
++      const res = new ResponseFixture();
++      const opening = live.open({ botId: "a", session: "s", owner: "a", isCurrent: () => true,
++        res: res as unknown as ServerResponse, spec: { command: "/engine", env: { AGENT_BROWSER_SESSION: "s" } } }).catch((error: unknown) => error);
++      await vi.waitFor(() => expect(execute).toHaveBeenCalled());
++      res.destroy();
++      const refused = await opening;
++      expect(refused).toMatchObject({ status: 409, reason: "view_gone" });
++      expect(warn).not.toHaveBeenCalled();
++    } finally {
++      warn.mockRestore();
++    }
++  });
++
++  it("still resets the session when a launch failure lands after the panel closed", async () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
++    try {
++      // The child already exited, so the abort could not kill it and execFile delivers the real failure.
++      execute.mockImplementationOnce((_command: string, _args: string[], options: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
++        options.signal?.addEventListener("abort", () => reject(Object.assign(new Error("Command failed"), {
++          stderr: "Chrome exited early (exit code: 1) without writing DevToolsActivePort\nMissing X server or $DISPLAY",
++        })), { once: true });
++      }));
++      const res = new ResponseFixture();
++      const opening = live.open({ botId: "a", session: "s", owner: "a", isCurrent: () => true,
++        res: res as unknown as ServerResponse, spec: { command: "/engine", env: { AGENT_BROWSER_SESSION: "s" } } }).catch((error: unknown) => error);
++      await vi.waitFor(() => expect(execute).toHaveBeenCalled());
++      res.destroy();
++      await opening;
++      expect(warn).toHaveBeenCalled();
++      expect(nativeClose).toHaveBeenCalledTimes(1);
++    } finally {
++      warn.mockRestore();
++    }
++  });
++
+   it("sends the AppArmor steps to the panel when Chrome cannot start its sandbox", async () => {
+     await onLinux(async () => {
+       const res = new ResponseFixture();
+diff --git a/server/browser-live.ts b/server/browser-live.ts
+index 9874249..11c5b71 100644
+--- a/server/browser-live.ts
++++ b/server/browser-live.ts
+@@ -92,6 +92,16 @@ function timedOut(error: unknown): boolean {
+   return failure?.killed === true && failure.signal === "SIGKILL" && failure.code == null;
+ }
+ 
++/** execFile's own rejection when its `signal` aborts the command. */
++function abortedCommand(error: unknown): boolean {
++  const failure = error as { name?: unknown; code?: unknown } | null;
++  return failure?.name === "AbortError" || failure?.code === "ABORT_ERR";
++}
++
++function viewClosed(): BrowserLiveError {
++  return new BrowserLiveError("This browser view closed.", 409, "view_gone");
++}
++
+ function displayUrl(value: unknown): string {
+   if (!text(value, 8192)) return "";
+   try {
+@@ -518,6 +528,7 @@ export class BrowserLive {
+       }
+       return data;
+     } catch (error) {
++      if (viewer.abort.signal.aborted && abortedCommand(error)) throw viewClosed();
+       if (timedOut(error)) throw new BrowserBusyError();
+       console.warn("browser-live:", error);
+       const detail = browserFailureDetail(error);
+@@ -805,7 +816,8 @@ export class BrowserLive {
+         this.send(viewer, { type: "heartbeat" });
+       });
+     } catch (error) {
+-      console.warn("browser-live:", error);
++      const cancelled = viewer.abort.signal.aborted && (abortedCommand(error) || (error instanceof BrowserLiveError && error.reason === "view_gone"));
++      if (!cancelled) console.warn("browser-live:", error);
+       if (error instanceof BrowserUnresponsiveError) this.startEvents(viewer);
+       // Without this event the panel only offers Reconnect, which retries the same failing launch.
+       if (!options.res.headersSent && error instanceof BrowserHostStepsError) {
+diff --git a/src/lib/composer-attachments.test.ts b/src/lib/composer-attachments.test.ts
+index e2927e0..aa137d9 100644
+--- a/src/lib/composer-attachments.test.ts
++++ b/src/lib/composer-attachments.test.ts
+@@ -27,7 +27,9 @@ import {
+   replyTargetTakesFocus,
+   dataContextFor,
+   discardUnsentUpload,
++  UPLOAD_NO_ANSWER,
+ } from "./composer-attachments";
++import { uploadAnswerMs } from "./upload-deadline";
+ 
+ describe("discardUnsentUpload", () => {
+   it("asks the server to drop an uploaded file taken off the message, and nothing else", () => {
+@@ -735,6 +737,119 @@ describe("private image intake", () => {
+     }
+   });
+ 
++  const hungFetch = (_url: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
++    init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
++  });
++  // Reading a request body takes real event loop turns, so only the timers and the clock are faked.
++  const fakeClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
++  const started = async (fetch: { mock: { calls: unknown[] } }, count: number) => {
++    for (let turn = 0; turn < 2_000 && fetch.mock.calls.length < count; turn += 1) await new Promise((resolve) => setImmediate(resolve));
++    expect(fetch.mock.calls).toHaveLength(count);
++  };
++
++  it("gives up on an upload the server never answers, after one retry with the same upload id", async () => {
++    fakeClock();
++    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(hungFetch);
++    try {
++      const file = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
++      const outcome = expect(imageAttachmentFromFile(file)).rejects.toThrow(UPLOAD_NO_ANSWER);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(3));
++      expect(fetch).toHaveBeenCalledTimes(2);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(3));
++      await outcome;
++      expect(fetch.mock.calls[1]?.[0]).toBe(fetch.mock.calls[0]?.[0]);
++      expect(vi.getTimerCount()).toBe(0);
++    } finally {
++      fetch.mockRestore();
++      vi.useRealTimers();
++    }
++  });
++
++  it("lands an upload whose first try got no answer when the retry is answered", async () => {
++    fakeClock();
++    const fetch = vi.spyOn(globalThis, "fetch")
++      .mockImplementationOnce(hungFetch)
++      .mockResolvedValueOnce(new Response(JSON.stringify({
++        path: "/private/attachments/11111111-1111-4111-8111-111111111111.png",
++        mime: "image/png",
++        bytes: 3,
++      }), { status: 201, headers: { "content-type": "application/json" } }));
++    try {
++      const file = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
++      const upload = imageAttachmentFromFile(file);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(3));
++      await expect(upload).resolves.toMatchObject({ path: "/private/attachments/11111111-1111-4111-8111-111111111111.png" });
++      expect(fetch).toHaveBeenCalledTimes(2);
++      expect(vi.getTimerCount()).toBe(0);
++    } finally {
++      fetch.mockRestore();
++      vi.useRealTimers();
++    }
++  });
++
++  it("times uploads in flight together by all of their bytes, since they share one link", async () => {
++    fakeClock();
++    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(hungFetch);
++    try {
++      const megabyte = 1024 * 1024;
++      const photo = (name: string) => new File([new Uint8Array(megabyte)], name, { type: "image/png" });
++      const uploads = [imageAttachmentFromFile(photo("a.png")), imageAttachmentFromFile(photo("b.png"))].map((upload) => upload.catch((error: unknown) => error));
++      await started(fetch, 2);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(megabyte) + 1_000);
++      expect(fetch).toHaveBeenCalledTimes(2);
++      // The first retry resends a megabyte over the same link, so the second upload's allowance grows by that much.
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(3 * megabyte) - uploadAnswerMs(megabyte) - 1_000);
++      await started(fetch, 4);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(2 * megabyte));
++      for (const outcome of await Promise.all(uploads)) expect(outcome).toMatchObject({ message: UPLOAD_NO_ANSWER });
++      expect(vi.getTimerCount()).toBe(0);
++    } finally {
++      fetch.mockRestore();
++      vi.useRealTimers();
++    }
++  });
++
++  it("gives up on a refusal whose body never finishes arriving", async () => {
++    fakeClock();
++    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
++      new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("{")) }), { status: 500 }));
++    try {
++      const file = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
++      const outcome = expect(imageAttachmentFromFile(file)).rejects.toThrow(UPLOAD_NO_ANSWER);
++      await started(fetch, 1);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(3));
++      await started(fetch, 2);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(3));
++      await outcome;
++    } finally {
++      fetch.mockRestore();
++      vi.useRealTimers();
++    }
++  });
++
++  it("gives a file upload the same deadline as an image", async () => {
++    fakeClock();
++    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(hungFetch);
++    try {
++      const file = new File([new Uint8Array(2048)], "notes.pdf", { type: "application/pdf" });
++      const outcome = expect(fileAttachmentFromFile(file)).rejects.toThrow(UPLOAD_NO_ANSWER);
++      await started(fetch, 1);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(2048));
++      await started(fetch, 2);
++      await vi.advanceTimersByTimeAsync(uploadAnswerMs(2048));
++      await outcome;
++      expect(fetch.mock.calls[1]?.[0]).toBe(fetch.mock.calls[0]?.[0]);
++    } finally {
++      fetch.mockRestore();
++      vi.useRealTimers();
++    }
++  });
++
++  it("allows an upload at least as long as the server waits for its body", () => {
++    expect(uploadAnswerMs(0)).toBe(70_000);
++    expect(uploadAnswerMs(10 * 1024 * 1024)).toBe(150_000);
++  });
++
+   it("rejects inconsistent image metadata instead of surfacing a misleading filename", async () => {
+     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+       path: "/private/attachments/11111111-1111-4111-8111-111111111111.jpg",
+diff --git a/src/lib/composer-attachments.ts b/src/lib/composer-attachments.ts
+index 734c32e..58e66ca 100644
+--- a/src/lib/composer-attachments.ts
++++ b/src/lib/composer-attachments.ts
+@@ -2,6 +2,7 @@ import { isCitationAttachment, serializeCitation, type CitationAttachment } from
+ import { randomUuid } from "./random-uuid.ts";
+ import { FILE_MAX_BYTES } from "../../shared/upload-limits.ts";
+ import { serverFetch } from "./relay-server.ts";
++import { beforeLapse, holdUploadDeadline } from "./upload-deadline.ts";
+ export { dataContextFor, type DataContext, type DataViewContext } from "../../shared/data-context.ts";
+ 
+ export type PasteAttachment = {
+@@ -303,35 +304,69 @@ const IMAGE_EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
+ };
+ 
+ const UPLOAD_ATTEMPTS = 2;
++export const UPLOAD_NO_ANSWER = "The server did not answer the upload in time. Try again.";
++
++function uploadBodyBytes(body: RequestInit["body"]): number {
++  if (body instanceof Blob) return body.size;
++  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return body.byteLength;
++  return 0;
++}
+ 
+ function retryableUploadStatus(status: number): boolean {
+   return status === 408 || status === 425 || status === 429 || status >= 500;
+ }
+ 
++type UploadTry =
++  | { lapsed: true }
++  | { lapsed: false; ok: boolean; status: number; statusText: string; body: string };
++
++async function uploadTry(url: string, init: RequestInit, bytes: number): Promise<UploadTry> {
++  const deadline = holdUploadDeadline(bytes);
++  let response: Response | undefined;
++  try {
++    response = await beforeLapse(serverFetch(url, { ...init, signal: deadline.signal }), deadline.signal);
++    const body = await beforeLapse(response.text(), deadline.signal);
++    return { lapsed: false, ok: response.ok, status: response.status, statusText: response.statusText, body };
++  } catch (error) {
++    if (!deadline.signal.aborted) throw error;
++    void response?.body?.cancel().catch(() => undefined);
++    return { lapsed: true };
++  } finally {
++    deadline.release();
++  }
++}
++
++function uploadRefusal(outcome: { status: number; statusText: string; body: string }): Error {
++  let detail: unknown;
++  try { detail = (JSON.parse(outcome.body) as { error?: unknown } | null)?.error; } catch { detail = undefined; }
++  const message = typeof detail === "string" && detail ? detail : outcome.statusText || "upload failed";
++  return Object.assign(new Error(message), { status: outcome.status });
++}
++
++/** The same upload id goes with every try: the server keeps one file for it however many tries reach it. */
+ async function uploadWithRetry<T>(url: string, init: RequestInit): Promise<T> {
++  const bytes = uploadBodyBytes(init.body);
+   for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt += 1) {
+-    let response: Response;
++    const last = attempt === UPLOAD_ATTEMPTS - 1;
++    let outcome: UploadTry;
+     try {
+-      response = await serverFetch(url, init);
++      outcome = await uploadTry(url, init, bytes);
+     } catch (error) {
+-      const aborted = typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
+-      if (aborted || attempt === UPLOAD_ATTEMPTS - 1) throw error;
++      if (last) throw error;
+       continue;
+     }
+-    if (!response.ok) {
+-      if (retryableUploadStatus(response.status) && attempt < UPLOAD_ATTEMPTS - 1) {
+-        await response.body?.cancel().catch(() => undefined);
+-        continue;
+-      }
+-      const detail = (await response.json().catch(() => ({ error: response.statusText }))) as { error?: string };
+-      throw Object.assign(new Error(detail.error ?? "upload failed"), { status: response.status });
++    if (outcome.lapsed) {
++      if (last) throw new Error(UPLOAD_NO_ANSWER);
++      continue;
++    }
++    if (!outcome.ok) {
++      if (retryableUploadStatus(outcome.status) && !last) continue;
++      throw uploadRefusal(outcome);
+     }
+     try {
+-      return await response.json() as T;
++      return JSON.parse(outcome.body) as T;
+     } catch (error) {
+-      if (attempt === UPLOAD_ATTEMPTS - 1) {
+-        throw new Error("upload returned an invalid response", { cause: error });
+-      }
++      if (last) throw new Error("upload returned an invalid response", { cause: error });
+     }
+   }
+   throw new Error("upload failed");
+diff --git a/src/lib/upload-deadline.ts b/src/lib/upload-deadline.ts
+new file mode 100644
+index 0000000..6948101
+--- /dev/null
++++ b/src/lib/upload-deadline.ts
+@@ -0,0 +1,59 @@
++import { uploadBodyDeadlineMs, uploadPaceMs } from "../../shared/upload-limits.ts";
++
++/** Time past the server's own body deadline for it to save the file and answer. */
++const SAVE_ALLOWANCE_MS = 15_000;
++
++interface Held {
++  deadline: number;
++}
++
++const held = new Set<Held>();
++let bytesInFlight = 0;
++
++/** The allowance of an upload that has the link to itself. */
++export function uploadAnswerMs(bytes: number): number {
++  return uploadBodyDeadlineMs(bytes) + SAVE_ALLOWANCE_MS;
++}
++
++export interface UploadDeadline {
++  signal: AbortSignal;
++  release(): void;
++}
++
++/** Uploads in flight share one link, so each is allowed the time all of their bytes take together, and an upload that
++ * starts later extends every earlier one by its own bytes. */
++export function holdUploadDeadline(bytes: number): UploadDeadline {
++  const lapse = new AbortController();
++  for (const other of held) other.deadline += uploadPaceMs(bytes);
++  bytesInFlight += bytes;
++  const mine: Held = { deadline: Date.now() + uploadAnswerMs(bytesInFlight) };
++  held.add(mine);
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  const check = () => {
++    const left = mine.deadline - Date.now();
++    if (left > 0) timer = setTimeout(check, left);
++    else lapse.abort(new DOMException("The upload got no answer in time.", "TimeoutError"));
++  };
++  timer = setTimeout(check, mine.deadline - Date.now());
++  let released = false;
++  return {
++    signal: lapse.signal,
++    release: () => {
++      if (released) return;
++      released = true;
++      clearTimeout(timer);
++      held.delete(mine);
++      bytesInFlight -= bytes;
++    },
++  };
++}
++
++/** Settles with `work`, or rejects once `signal` aborts, whichever comes first. */
++export function beforeLapse<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
++  if (signal.aborted) return Promise.reject(signal.reason);
++  return new Promise<T>((resolve, reject) => {
++    const lapsed = () => reject(signal.reason);
++    signal.addEventListener("abort", lapsed, { once: true });
++    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", lapsed));
++  });
++}
+
+From 377b72a4be69249eef62ef6bcc7a8c7830b0dce7 Mon Sep 17 00:00:00 2001
+From: PurpleIndustriesAI
+ <329276754+PurpleIndustriesAI@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:22:15 -0800
+Subject: [PATCH 3/3] Keep website logins out of the mailbox card
+
+request_credential's email entry now says it is never a site login and points to request_sign_in, whose card lets the person sign in or save the login for fill_login. A bot used the mailbox card to collect a Google password for a GitHub sign in; Gmail refuses ordinary passwords there and the card would only have granted mail access. Fits the catalog size budget; goldens regenerated.
+---
+ .../full.tools-list.json                      |   2 +-
+ .../agents-catalog-goldens/profiles.json      | 144 +++++++++---------
+ server/drivers/agents-catalog-logins.test.ts  |  12 ++
+ server/drivers/agents-catalog.ts              |   2 +-
+ 4 files changed, 86 insertions(+), 74 deletions(-)
+ create mode 100644 server/drivers/agents-catalog-logins.test.ts
+
+diff --git a/server/drivers/agents-catalog-goldens/full.tools-list.json b/server/drivers/agents-catalog-goldens/full.tools-list.json
+index a0f738d..c279969 100644
+--- a/server/drivers/agents-catalog-goldens/full.tools-list.json
++++ b/server/drivers/agents-catalog-goldens/full.tools-list.json
+@@ -1119,7 +1119,7 @@
+     },
+     {
+       "name": "request_credential",
+-      "description": "Ask the person for a secret on a secure card in the app or a QR-paired phone, never in chat. credential_id: a key OpenMausBot keeps (onePasswordToken: a 1Password service account token; email: a mailbox on any mail host, one card for its address and password, or for its outgoing server when it is connected but can't send). Other secrets: label, reason, delivery (a saved one returns at once). You never see the value; end the turn, and you resume when they save or decline.",
++      "description": "Ask the person for a secret on a secure card in the app or a QR-paired phone, never in chat. credential_id: a key OpenMausBot keeps (onePasswordToken: a 1Password service account token; email: any mailbox, never a site login (use request_sign_in), one card for its address and password, or for its outgoing server when it is connected but can't send). Other secrets: label, reason, delivery (a saved one returns at once). You never see the value; end the turn, and you resume when they save or decline.",
+       "inputSchema": {
+         "type": "object",
+         "properties": {
+diff --git a/server/drivers/agents-catalog-goldens/profiles.json b/server/drivers/agents-catalog-goldens/profiles.json
+index 8c7b8ee..2c9ba36 100644
+--- a/server/drivers/agents-catalog-goldens/profiles.json
++++ b/server/drivers/agents-catalog-goldens/profiles.json
+@@ -1,7 +1,7 @@
+ {
+   "default": {
+-    "bytes": 64118,
+-    "sha256": "678784102dbbdba2c6507f7738e4118ba02064106d9412151d9c75001b536b74",
++    "bytes": 64145,
++    "sha256": "c88696f70a8f0f670a4b8dbc610f5bfbf2a961333d733153a7fc0057bcc8ad0f",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -64,8 +64,8 @@
+     ]
+   },
+   "voice": {
+-    "bytes": 65346,
+-    "sha256": "028803cf295f238f66ade63e8ce644e6603d6c4749d278242cbcbbb0c1e46199",
++    "bytes": 65373,
++    "sha256": "0a1c43a26a93da25da09c10e7cbbfaba5a93a7cbb43c2986ebab75109ec47793",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -130,8 +130,8 @@
+     ]
+   },
+   "shared": {
+-    "bytes": 66383,
+-    "sha256": "34871b7f23b38c6258c1823877658037fea3d8e65217f92f428706e5f4268f9f",
++    "bytes": 66410,
++    "sha256": "9afa28fb4f73d55d86a615d8fddd614d682fb942c02131ccccab487e852a0cd1",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -196,8 +196,8 @@
+     ]
+   },
+   "shared+voice": {
+-    "bytes": 67611,
+-    "sha256": "0aaf2997941815725dcd13c99711249a5b3694880f9b89c4ea0b38b2446a04e8",
++    "bytes": 67638,
++    "sha256": "30146a625af81e7350c62ff0213a2af6d8338fe3098a28696aa125a29e29e452",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -264,8 +264,8 @@
+     ]
+   },
+   "skills": {
+-    "bytes": 67667,
+-    "sha256": "11c559f21b1f9c9e3f4372abf3e1477641518d02ee0ab146a5d8034ca8ad8936",
++    "bytes": 67694,
++    "sha256": "619ac0b713cdb91ed90ec7173f0d9d545b54f00334d1a81d0b368c7c73f1afd3",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -330,8 +330,8 @@
+     ]
+   },
+   "skills+voice": {
+-    "bytes": 68895,
+-    "sha256": "8834949731941a2e2bcda36961becfc7728cce2b2d9b83c4e0f40c6dfa2993a9",
++    "bytes": 68922,
++    "sha256": "809d442e86fb91d0c741a7e6cd1879ef80ad35cd6a9f266c2d4fda3c732003bd",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -398,8 +398,8 @@
+     ]
+   },
+   "skills+shared": {
+-    "bytes": 69932,
+-    "sha256": "9f001c56b6be587e98b95798d8e577744bf9de0ee42f7e2789be1f9d1ed2b632",
++    "bytes": 69959,
++    "sha256": "6520186baa92b68a794963b766a13b2b474b6a256dd98d6b7e2ce9930d88ea07",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -466,8 +466,8 @@
+     ]
+   },
+   "skills+shared+voice": {
+-    "bytes": 71160,
+-    "sha256": "e9ccbf786677540d98fe963204779f5e453d639409c25f12e7d9ed6a6f7cd770",
++    "bytes": 71187,
++    "sha256": "46a27e34eb69adb49a62478f7b6a58c0e6bd343683e17e657e9f2f38c773b657",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -536,8 +536,8 @@
+     ]
+   },
+   "non-chief": {
+-    "bytes": 55584,
+-    "sha256": "db36b38136c52b5c8848527e367fca3b9e3fb706a899909d7dbb82f9bc80c5b6",
++    "bytes": 55611,
++    "sha256": "cc1078e192fcfdd174a700a367a9a2029b49be64bc3167b4e36b8a0caa973890",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -593,8 +593,8 @@
+     ]
+   },
+   "voice+non-chief": {
+-    "bytes": 56812,
+-    "sha256": "fffe87c400d8a26b3818ce4300b8b0e9ab8055f95c9adc393fdaec3741d696df",
++    "bytes": 56839,
++    "sha256": "fd639484c892b8b9f6efa7bdf3600500e8a4707b69aa8c445d4d7a42ef55801c",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -652,8 +652,8 @@
+     ]
+   },
+   "shared+non-chief": {
+-    "bytes": 57849,
+-    "sha256": "d41c5855ad7af476daaed1bfb66fb0ca5c8845cfe201d1d7cea0329d27c9cc7a",
++    "bytes": 57876,
++    "sha256": "fa686e583aff964968a530f7511eda55b7ad5fb735eb247d2385dde1d76c246b",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -711,8 +711,8 @@
+     ]
+   },
+   "shared+voice+non-chief": {
+-    "bytes": 59077,
+-    "sha256": "bfa6902e10cfc9ac379214ba7000bf6e0fb4d3921ef17e0fd3589be5c7805349",
++    "bytes": 59104,
++    "sha256": "316b58c551fbbc6f8fb16c9f51674b3a6c4ac621b4eae8f22e4ef0c836dffe1a",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -772,8 +772,8 @@
+     ]
+   },
+   "skills+non-chief": {
+-    "bytes": 58745,
+-    "sha256": "a2e3e84eb86cc0c17aa0b6bcfb314d358e9233522d11dcf282f23124a853089a",
++    "bytes": 58772,
++    "sha256": "777094dee49c97c41822b5e82ecb747541740d57113f6f99d70c3c787f7390b8",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -831,8 +831,8 @@
+     ]
+   },
+   "skills+voice+non-chief": {
+-    "bytes": 59973,
+-    "sha256": "67ca29665a1e5eea00734dd9b4fb1258b5fc89d45068ed195ee63f729e12e6bf",
++    "bytes": 60000,
++    "sha256": "22a5cf10e38c5a79e38a491ee433688e12dd5e141ad4d775994451f33fa3444a",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -892,8 +892,8 @@
+     ]
+   },
+   "skills+shared+non-chief": {
+-    "bytes": 61010,
+-    "sha256": "b1ce450d2df7798a2f23a4b065516b5054d667d5f969cc20a1560ff9074f35a4",
++    "bytes": 61037,
++    "sha256": "83825cc69def2d0748b90f89cfc07dfbe2230eff1e73fbf4d9f31b924cb96449",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -953,8 +953,8 @@
+     ]
+   },
+   "skills+shared+voice+non-chief": {
+-    "bytes": 62238,
+-    "sha256": "fd42cb07560a9c38cf87f1836a63d35412277760ed599372fc5a6840b5167167",
++    "bytes": 62265,
++    "sha256": "3ecf4eb10ddec7a080383932f3aad33b4f87bb76275a0c06e57b84d50b715d73",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1016,8 +1016,8 @@
+     ]
+   },
+   "skills+shared+voice+cloud-home": {
+-    "bytes": 70916,
+-    "sha256": "2d385ce55c422d2e66ca4c257d8be5f86dd1a5387016f0c771eea5b0f1dad2df",
++    "bytes": 70943,
++    "sha256": "09ab6d65790b8607a10e555c2cb9f7a3d92b37fb089f3d444d17c14efa8d0787",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1086,8 +1086,8 @@
+     ]
+   },
+   "skills+shared+voice+non-chief+cloud-home": {
+-    "bytes": 61994,
+-    "sha256": "a4d72c7a40ba6b7bd4910e72de45e282f17a681bb77630557856f9679d64bc8c",
++    "bytes": 62021,
++    "sha256": "807fa77a49454b3c228564d459e30d626c1baa67317b186e29b26fd1c1235ef4",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1149,8 +1149,8 @@
+     ]
+   },
+   "skills+shared+voice+x": {
+-    "bytes": 74999,
+-    "sha256": "2ddf257b2bcdedd5a01553ee29652e3e3313863748139346328898dae0301111",
++    "bytes": 75026,
++    "sha256": "c2ed4b12f70eb2f068dabecb26a0ba7b47033c9cd88a5fc7a5b43f9361a1bd62",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1223,8 +1223,8 @@
+     ]
+   },
+   "skills+shared+voice+x+team": {
+-    "bytes": 74999,
+-    "sha256": "2ddf257b2bcdedd5a01553ee29652e3e3313863748139346328898dae0301111",
++    "bytes": 75026,
++    "sha256": "c2ed4b12f70eb2f068dabecb26a0ba7b47033c9cd88a5fc7a5b43f9361a1bd62",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1297,8 +1297,8 @@
+     ]
+   },
+   "skills+shared+voice+x+team+images": {
+-    "bytes": 77317,
+-    "sha256": "29e405d658bcef835eaa4a3944d8f284f8154acdc123e83730e8615c4fc3f4ab",
++    "bytes": 77344,
++    "sha256": "b8f5b0581ffffe2b331ac7f7f2fa4fda4dc7e4b79f2d41012c6c07f18763c5cc",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1373,8 +1373,8 @@
+     ]
+   },
+   "default+legacy-switches": {
+-    "bytes": 64118,
+-    "sha256": "678784102dbbdba2c6507f7738e4118ba02064106d9412151d9c75001b536b74",
++    "bytes": 64145,
++    "sha256": "c88696f70a8f0f670a4b8dbc610f5bfbf2a961333d733153a7fc0057bcc8ad0f",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1437,8 +1437,8 @@
+     ]
+   },
+   "default+mausbot": {
+-    "bytes": 64769,
+-    "sha256": "bc61e8220642f5f1e4781b8b8c8c04e38999e3f1b0109250471def38317fd415",
++    "bytes": 64796,
++    "sha256": "cfa6290d3cb22cca6b195265ca45df943d05657f2815f66cbd2e2f265f053a47",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1503,8 +1503,8 @@
+     ]
+   },
+   "skills+shared+voice+mausbot": {
+-    "bytes": 71811,
+-    "sha256": "0f9db4fa15962f1b514b9f79d1a7ccdab57464dd2fecd7cd621237b8fdf670b8",
++    "bytes": 71838,
++    "sha256": "49598f4435b880be34dc0e1c14dcbec6ab36b5e013c073f23cb10aa9d695b140",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1575,8 +1575,8 @@
+     ]
+   },
+   "default+no-computer-pick": {
+-    "bytes": 62906,
+-    "sha256": "c0888b000771427d3861eb618f8b0573b783c82eaf09c1a966d1a84813770ddf",
++    "bytes": 62933,
++    "sha256": "daebfe5f3a24398b8978082fa60b8e281a9af782fe7e68a22973ae35d494aa1d",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1638,8 +1638,8 @@
+     ]
+   },
+   "default+room": {
+-    "bytes": 58299,
+-    "sha256": "51e5691a67cdff8ac42f791942de634877bcc2f745f04fce9cb334ec706be431",
++    "bytes": 58326,
++    "sha256": "6278bd69e7cdbecac680278f2129b983efde51b9c831ddc7de6161bbe140132a",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1693,8 +1693,8 @@
+     ]
+   },
+   "non-chief+room": {
+-    "bytes": 49765,
+-    "sha256": "35738037a1b3ab76e654e09e27b35906a1cc16dee13fcd45c1abac749ddea509",
++    "bytes": 49792,
++    "sha256": "c88eb432fda8d730b69676fbb66b8466b7c191b488ab0a6cbba8af16536a7161",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1741,8 +1741,8 @@
+     ]
+   },
+   "default+images": {
+-    "bytes": 66436,
+-    "sha256": "042e4fd05e3396b45b65abc0324ad09ee4544c696dbc650eab5778afc2732e0e",
++    "bytes": 66463,
++    "sha256": "018e153262547241301782b5d1e8bde44ecb6d7ca4c11f4d821c3443920ac5c9",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1807,8 +1807,8 @@
+     ]
+   },
+   "skills+shared+voice+x+team+images+hosting": {
+-    "bytes": 79241,
+-    "sha256": "ef44d79146d6ae76b1027b053882893a590419108470f2d46aab5e5150f1178e",
++    "bytes": 79268,
++    "sha256": "ed856aee575df024881933ae4778d2f5b67e248383e2c3504a50a05380575b78",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -1885,8 +1885,8 @@
+     ]
+   },
+   "default+hosting": {
+-    "bytes": 66042,
+-    "sha256": "b965befaf2b4e2603780b6ee2c2dc715530b8bc07f5dcb71451ff3c12c9112d0",
++    "bytes": 66069,
++    "sha256": "5be5ede94a46e1cab06f02a9a971855ed912aef594b073b3d8f4a2bcf9316602",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -1951,8 +1951,8 @@
+     ]
+   },
+   "skills+shared+voice+x+team+images+hosting+video": {
+-    "bytes": 81166,
+-    "sha256": "2a59cbb724fee5ce88b25ef8b440fbddf5c4270704f1b4961d796f15939e568e",
++    "bytes": 81193,
++    "sha256": "624a4dc12515fc02104c060f2943ed44230ceebb997839a6f58a80b032e9d168",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -2030,8 +2030,8 @@
+     ]
+   },
+   "default+video": {
+-    "bytes": 66043,
+-    "sha256": "2ab5a1a2deb60c951002d871e89df8efd29723acce2aa195203949678d8ac6d4",
++    "bytes": 66070,
++    "sha256": "e6a02f7f4cfc3145e097707311e8eec1095937b8124b9470f2f2996bb6447c4f",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -2095,8 +2095,8 @@
+     ]
+   },
+   "skills+shared+voice+x+team+board": {
+-    "bytes": 77088,
+-    "sha256": "3bcf28fa716b0d87a450f86b29b7ada67852e0824740b347eb268a8ef967eeb2",
++    "bytes": 77115,
++    "sha256": "b05c2adc25b5026f0b310bb6fd104741b156d740e88a22e012969433a499c6f6",
+     "tools": [
+       "tool_result_read",
+       "list_shared_computers",
+@@ -2172,8 +2172,8 @@
+     ]
+   },
+   "default+room+board": {
+-    "bytes": 60388,
+-    "sha256": "d7334da002a3b75f86e3cd036f6280f6fc40023c86d410ca4226af6787864768",
++    "bytes": 60415,
++    "sha256": "63519fbb6ba9f152f0ab6f0d564ab3966fbf33d7d88bb257e88726d2668d3cd2",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -2230,8 +2230,8 @@
+     ]
+   },
+   "default+tools-off": {
+-    "bytes": 59296,
+-    "sha256": "658e8f7902f64ca86cfd830ed0a601d4831e42131c19b37bd96320d2ef8ada91",
++    "bytes": 59323,
++    "sha256": "7ecd899c7b1bd540580a7c411c69dbe2b8f5d3a1d2c67654d46d79fd1b84856f",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+@@ -2290,8 +2290,8 @@
+     ]
+   },
+   "skills+teammates-off": {
+-    "bytes": 67279,
+-    "sha256": "1a33a3f3ebb0dbb0ed0e9ae31ced49bad9e8c11ba1ecb1b785164ce5b7459770",
++    "bytes": 67306,
++    "sha256": "8aa68a66c77c394989b9c3b3d36be765606e1f4a2670a0d2803363cd015c91a2",
+     "tools": [
+       "tool_result_read",
+       "list_room_targets",
+diff --git a/server/drivers/agents-catalog-logins.test.ts b/server/drivers/agents-catalog-logins.test.ts
+new file mode 100644
+index 0000000..f72a65c
+--- /dev/null
++++ b/server/drivers/agents-catalog-logins.test.ts
+@@ -0,0 +1,12 @@
++import { expect, it } from "vitest";
++
++import { availableTools } from "./agents-catalog.ts";
++import type { CatalogProfile } from "./agents-catalog-profile.ts";
++
++const PROFILE: CatalogProfile = { skillAuthoring: false, sharedComputers: false, voiceNotes: false, cloudHome: false, chief: false, botId: "bot" };
++const describe = (name: string) => availableTools(PROFILE).find((tool) => tool.name === name)?.description ?? "";
++
++it("keeps the mailbox card for mail access and sends a website login to the sign-in card, whose card can save it", () => {
++  expect(describe("request_credential")).toContain("never a site login (use request_sign_in)");
++  expect(describe("request_sign_in")).toContain("a sign-in you have no login for");
++});
+diff --git a/server/drivers/agents-catalog.ts b/server/drivers/agents-catalog.ts
+index e90b7e8..8b0d9fa 100644
+--- a/server/drivers/agents-catalog.ts
++++ b/server/drivers/agents-catalog.ts
+@@ -462,7 +462,7 @@ const TOOL_DEFINITIONS = [
+   {
+     name: "request_credential",
+     description:
+-      "Ask the person for a secret on a secure card in the app or a QR-paired phone, never in chat. credential_id: a key OpenMausBot keeps (onePasswordToken: a 1Password service account token; email: a mailbox on any mail host, one card for its address and password, or for its outgoing server when it is connected but can't send). Other secrets: label, reason, delivery (a saved one returns at once). You never see the value; end the turn, and you resume when they save or decline.",
++      "Ask the person for a secret on a secure card in the app or a QR-paired phone, never in chat. credential_id: a key OpenMausBot keeps (onePasswordToken: a 1Password service account token; email: any mailbox, never a site login (use request_sign_in), one card for its address and password, or for its outgoing server when it is connected but can't send). Other secrets: label, reason, delivery (a saved one returns at once). You never see the value; end the turn, and you resume when they save or decline.",
+     inputSchema: {
+       type: "object",
+       properties: {

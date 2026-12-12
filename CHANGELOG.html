@@ -1,0 +1,150 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Core Bot change log</title><style>
+:root{color-scheme:light dark;--bg:#fbfbfd;--fg:#1c1d26;--mut:#5b5e70;--card:#ffffff;--line:#d9dbe6;--acc:#6b3fd4;--ok:#1b7f4b;--skip:#b9bccb;--code:#eef0f7}
+@media (prefers-color-scheme:dark){:root{--bg:#101320;--fg:#e7e8f1;--mut:#a3a6ba;--card:#171b2c;--line:#2b3048;--acc:#a98bff;--ok:#4cc58a;--skip:#4a5070;--code:#1e2336}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,Segoe UI,sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 20px 60px}h1{font-size:2rem;margin:.2em 0}h2{margin-top:2.2em;border-bottom:1px solid var(--line);padding-bottom:.3em}h3{margin-top:1.6em}
+.tag{display:inline-block;background:var(--acc);color:#fff;border-radius:999px;padding:2px 12px;font-size:.85rem;font-weight:600}
+.box{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:8px;padding:14px 18px;margin:16px 0}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.94rem}th,td{border:1px solid var(--line);padding:7px 10px;vertical-align:top;text-align:left}th{background:var(--card)}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font:.88em Consolas,monospace;word-break:break-word}
+.chart{width:100%;height:auto;margin:8px 0}.chart .lbl{fill:var(--fg);font:14px system-ui}.chart .val{fill:var(--fg);font:13px system-ui}.chart .axis{fill:var(--mut);font:12px system-ui}
+.chart .bar{fill:var(--acc)}.chart .pass{fill:var(--ok)}.chart .skip{fill:var(--skip)}.chart .grid{stroke:var(--line);stroke-width:1}
+.note{color:var(--mut);font-size:.9rem}dl dt{font-weight:600;margin-top:.6em}dl dd{margin:0 0 0 1.2em}
+</style></head><body><main><p class="note">Markdown twin: <code>CHANGELOG.md</code>.</p>
+<h1>Change log</h1>
+<h2>0.6.0 (2026-12-12)</h2>
+<p>First public pre release. It collects everything since 0.5.5: 34 commits across 11 and 12 December 2026. The sections below group the changes by area and say what changed, where, and how it was checked. Dated notes with the full evidence are in <code>Notes/</code>, and a plain language summary is in <code>Docs/release-notes-0.6.0.html</code>.</p>
+<p>This is a development release. The release gates listed in <code>README.md</code> (full upstream acceptance, Auth Sentinel registration, live ChatGPT Classic transport, paired Remote Access Core sharing, signed installers) are not claimed.</p>
+<h3>No Cloud, and the open source desktop</h3>
+<ul>
+<li>Core Bot sells no MausBot Cloud. <code>Native/Prepare.py</code> makes upstream's <code>cloudOffersAllowed()</code> answer <code>false</code> (<code>CLOUD_OFFERS_OLD</code> / <code>CLOUD_OFFERS_NEW</code> in the <code>DESKTOP_MAIN</code> transform). That one switch gates the &quot;Get Core Bot updates?&quot; email sign up, the Cloud offer popup, the What's new plan slides, Add a Cloud in the app menu and the Cloud checkout. <code>Tests/test_core_bot_no_cloud.py</code>.</li>
+<li>Core Bot runs upstream's open source desktop: <code>Native/Prepare.py</code> stops main passing <code>--omb-company-desktop=1</code> to its pages (<code>COMPANY_DESKTOP_OLD</code> / <code>COMPANY_DESKTOP_NEW</code>, all 3 places). That flag handed every page the MausBot Cloud bridges: Cloud account, Plan and billing, Cloud backups, organization, send to Cloud and places together. Settings no longer shows &quot;Your account: Not signed in&quot; or &quot;Plan &amp; billing&quot;.</li>
+<li>The server reports Promotional messages as off until the owner turns them on. The page read the setting from the server, which treated an unset value as on, so the Cloud offer still showed. <code>server/index.ts</code> is now pinned and patched the same way as the page.</li>
+<li><code>Native/Launch.py</code> sets <code>OMB_DISABLE_ANNOUNCEMENTS=1</code> beside the other privacy switches.</li>
+<li>Windows host branding: the host is staged as Core Bot with the black face pentagon icon and the Pentagon body option. <code>Native/Prepare.py</code> names Core Bot on the startup screen, the window title, the sharing tray tooltip and the screen lease message. Every patched upstream file stays pinned by blob id. Artwork and its generator are in <code>Native/Branding/</code>. This replaces the earlier launcher artwork taken from upstream.</li>
+<li>Add <code>Native/Provider_Presentation.patch</code>: show FreeChain artwork and list the Basalt Vision methods in Devices (<code>ProviderIcons.tsx</code>, <code>EngineUsage.tsx</code>, <code>DevicesPage.tsx</code>, <code>src/lib/usage-engines.ts</code>, <code>src/lib/basalt-vision.ts</code>, with tests). The local relay models stay available while the vision methods move to their device settings. It is applied after <code>Engine_Listing.patch</code> and before <code>Core_Awareness.patch</code>.</li>
+<li>Add <code>Native/Pentagon_Body.patch</code>: a Pentagon shape in the mascot body picker (<code>scripts/mascot-bodies/builders.ts</code>, the phone protocol mascot and object bodies). <code>Native/Prepare.py</code> applies it after staging the language packs.</li>
+</ul>
+<h3>Security</h3>
+<ul>
+<li>Add <code>Native/Folder_Lock.patch</code>: Settings, Privacy and security, Security, &quot;Lock Core Bot's folders to this Windows account&quot;. When on, the workspace, window profile and (packaged) program folder keep only this account, SYSTEM and Administrators; off resets each folder to its inherited access. icacls runs hidden with a fixed argument list and no shell, only from this computer's own page and a real click; drive roots, the home folder and Windows are refused. Each folder's real state shows under the switch. <code>Tests/test_folder_lock_patch.py</code>, plus 8 node tests inside the patch.</li>
+<li><code>Native/Folder_Lock.patch</code> keeps the app's wording and translation checks green: the 11 folder lock strings are translated into all 18 language packs with their <code>source-hashes.json</code> entries, the English copy says &quot;data&quot; instead of &quot;workspace&quot; (<code>words.test.ts</code>), and <code>shared/settings-places.ts</code> is regenerated for the Privacy and security page. Against the same tree without the patch it adds no vitest failure and fixes two that were already failing (<code>settings-places.test.ts</code>, <code>SettingsModal.keys.dom.test.ts</code>). <code>Tests/test_folder_lock_patch.py</code> checks all three.</li>
+<li>Add <code>Native/Event_Path_Stall.patch</code> (OpenMausBot 8201e1c). It removes a 10 s main thread freeze: assignment progress, which runs for every runtime event, now reads only the event thread's open rows through the existing index, and secret masking keeps one frozen value list per bot until the Vault changes, retrying an unreadable Vault file at most once a second.</li>
+<li>Add <code>Native/Notification_Masking.patch</code> (OpenMausBot d6b4892). Saved values are masked in every notification before it is kept, put in an inbox or sent to a screen or phone, and before any preview cut. A fixture run had found a saved value in the stored &quot;finished&quot; notification. Both patches go at the end of <code>NATIVE_PATCHES</code> and touch no file another patch on the list touches. Details and measurements: <code>Notes/Event_Path_Stall_2026-12-12</code>.</li>
+<li>Security review of the Core Awareness change (no critical findings): the task ledger drops parked tasks after 14 days and keeps no text from mail, credential or browser tools; the reliability report is readable only from the desktop window or a signed in admin session, not by a bot's shell; probes accept literal loopback and private addresses only.</li>
+<li><code>Native/Browser_Reliability.patch</code> ends at OpenMausBot 377b72a. It makes the mailbox card (<code>request_credential</code> with <code>email</code>) say it is never a site login and send bots to <code>request_sign_in</code>, after a bot used it to collect a Google password for a GitHub sign in.</li>
+<li>Add <code>Notes/Folder_Lock_and_No_Cloud_2026-12-12</code> (Markdown and HTML): why the email dialog survived the promotions fix, how the lock works, verification, live state, limits and rollback.</li>
+</ul>
+<h3>Core Awareness</h3>
+<ul>
+<li>Add <code>Native/Core_Awareness.patch</code>. Every bot turn gets two sections built from the running app: a tool routing table (GitHub to the <code>github-cli</code> tools, never a browser, mailbox, desktop or VM; <code>vm_exec</code> only on a Linux VM, never a Windows shell; a denial is final) in the stable half of the prompt, and this turn's facts (model, engine, whether inference runs on the owner's hardware, computer, mounted and failed tool servers, denials) in the volatile half. A line in front of each message names open owner cards, flags any older than 6 h as stale, and gives the previous task's state.</li>
+<li>Add a persistent task ledger (<code>server/task-ledger.ts</code> in the patch). Task states come only from runtime events and tool receipts, never from a bot's text; a restart turns unfinished tasks into BLOCKED with a checkpoint at the last good result.</li>
+<li>The shared desktop seat gets a heartbeat: a bot turn that makes no desktop call for 3 minutes while another waits loses the seat and rejoins the line at the back. A person's hold is never touched. <code>OMB_COMPUTER_IDLE_LEASE_MS</code> changes it; 0 turns it off.</li>
+<li><code>request_credential</code> takes a typed <code>purpose</code>. A mailbox card is made only for <code>purpose: mail</code>; GitHub and website purposes are refused with the right tool to use. The card's own description now leads, with the bot's reason quoted after it.</li>
+<li>The local computer surface text no longer promises a desktop shell: commands run only in a shell of the bot's own.</li>
+<li>Add an owner only reliability report (<code>GET /api/core-awareness/reliability</code>) and a Connection and reliability panel in Settings, App: version, source commit, engines, tool servers, GitHub CLI, Core Connect, Auth Sentinel and Core VM status, desktop seats and waits, open owner cards, tasks and recent failures.</li>
+<li><code>Runtime/github_cli_mcp.py</code> is now under version control and gains <code>gh_read_file</code> and <code>gh_list_dir</code>. They read the owner's private <code>Bot_Mind</code> and <code>Bot_Rules</code> repositories only: strict paths, secret like names refused, account checked on each call, 1 MB files in 32 KB pages, audit without paths or content. <code>Tests/test_github_cli_mcp.py</code>.</li>
+<li>Add <code>Notes/Core_Awareness_2026-12-12</code> (Markdown and HTML): root cause, changes, verification, security review, launch audit and rollback.</li>
+</ul>
+<h3>Windows host install and rollback</h3>
+<ul>
+<li>Add <code>Native/Swap_Host_Build.ps1</code>: installs a built server bundle and UI into a Windows host while Core Bot is closed, writes <code>build-stamp.json</code> so the reliability report shows the source commit, archives the old pair and restores it on any failure; <code>-Rollback</code> puts an archived pair back.</li>
+<li>Fix: the Windows host never had <code>resources\duckdb\node_modules</code>, the native module tree the packaged app ships (DuckDB, resvg, the 1Password SDK, the Cursor SDK and the Claude Agent SDK). Every Claude turn failed with &quot;Cannot find module '@anthropic-ai/claude-agent-sdk'&quot; and the Data engine could not load DuckDB. <code>Native/Swap_Host_Build.ps1 -Native</code> now installs the tree that upstream's <code>scripts/prepare-duckdb.mjs</code> stages (pinned versions checked, nothing fetched), and <code>-Rollback</code> restores or removes it with the rest. <code>Tests/test_swap_host_build.py</code>. Installed on 12 December 2026 at 14:52; a Claude Opus 5.5 turn ran clean right after.</li>
+<li>Add <code>Native/Stage_Windows_Host.py</code> for staging the Windows host.</li>
+<li>Reuse the registered Core Bot workspace window on Windows and keep the current page when launched again. Windows and Basalt verification are in <code>Docs/windows-launch-and-basalt.md</code>. Launches are serialized and the open page is preserved; explicit pairing stays available.</li>
+<li>Give the running Core Bot window its own taskbar identity by installing the served web app (<code>manifest.webmanifest</code>) into the paired Brave profile and launching it with <code>--app-id</code> from the desktop launcher. See <code>Notes/Web_App_Window_Icon.md</code>.</li>
+<li>Restore the pinned Core Bot launcher artwork for Windows shortcuts. Add a current user repair helper that preserves launch arguments and paired browser profile, an icon integrity check, an offline regression test and acceptance notes.</li>
+</ul>
+<h3>Basalt, remote access and vision</h3>
+<ul>
+<li>Run Basalt over Remote Access Core: the Basalt adapter reports a clear message when the paired host's model is down, the launcher passes the RAC client package for remote mode, and six new tests cover the remote path. Add the <code>corebot</code> command line launcher (<code>corebot.cmd</code>, <code>Native/CoreBot_CLI.py</code>) and the desktop guide <code>Docs/native-desktop.md</code>.</li>
+<li>Recognize Basalt's worded context window refusal and retry a smaller request that leaves its reserved reply room. <code>Basalt via RAC</code> turns now work on long conversations. Add <code>Native/Basalt_Context_Refusal.patch</code> and apply it on fresh checkouts. See <code>Notes/Basalt_Context_Refusal.md</code>.</li>
+<li>Read the Basalt serving window from the bridge catalog (<code>owned_by: &amp;quot;basalt&amp;quot;</code>, <code>meta.n_ctx</code>) so both Basalt instances declare their context up front and fold long conversations before sending, with no refused first request. Add <code>Native/Basalt_Model_Catalog.patch</code>. Cover the exact refusal and verify that the advertised serving capacity fits a long replay before the first completion request. Ignore malformed token counts. See <code>Notes/Basalt_Vision_Options.md</code>.</li>
+<li>Add Basalt vision options: the model's own image input, plus OCR (Windows.Media.Ocr) and OpenCV structural descriptions as local model options in front of the RAC AI bridge. New relay <code>Native/Basalt_Vision_Relay.py</code> (loopback, no stored credential, images never sent on the OCR and OpenCV paths), started by the desktop launcher, with 8 offline regression tests. See <code>Notes/Basalt_Vision_Options.md</code>.</li>
+<li>Provider operations verified end to end on the trial workspace: OpenCode Go models refreshed and selectable, <code>Basalt via RAC</code> selectable in chat and answering live turns, the retired local Basalt relay entry hidden.</li>
+<li>Document private pairing and provider setup: how two desktops connect to one workspace, which settings control shared computers, how to verify the Local AI tunnel and the upstream behind FreeChain (<code>Docs/native-desktop.md</code>).</li>
+</ul>
+<h3>Engine listing</h3>
+<ul>
+<li>Add <code>Native/Engine_Listing.patch</code> (OpenMausBot 9eae1e3). The pills at the top of the model menu list every connected engine, not only the three that report usage, so Antigravity, Kimi and Basalt appear there too, each with its own icon and &quot;usage not reported&quot;.</li>
+<li>Add the <code>basalt</code> icon preset (a dark honeycomb with an orange centre) and name it in the Basalt fleet entry in <code>Native/Prepare.py</code>. <code>Tests/test_native_patches.py</code> checks that the icon comes from a listed patch.</li>
+<li>Fix: engines without a brand mark (FreeChain API, Basalt Vision via RAC) showed only an &quot;O&quot; in their pill. The pill now holds every mark in a fixed 14 px box (OpenMausBot 10ee02f, folded into <code>Native/Engine_Listing.patch</code>). Found by opening the deployed menu in a real browser.</li>
+<li>Add <code>Notes/Engine_Listing_2026-12-11</code> (Markdown and HTML): live checks (Antigravity and Basalt via RAC answer; Kimi refuses this account's plan; Basalt Qwen Local lost its command when first saved) and follow ups.</li>
+</ul>
+<h3>Browser reliability and laptop preflight</h3>
+<ul>
+<li>Add <code>Native/Browser_Reliability.patch</code> (OpenMausBot 8ddc676). The live browser panel keeps 512 unsent inputs instead of 32, so typing survives a server freeze of 10 s or more. Engine lookups read each PATH folder once instead of 600 to 700 stats per program on the main thread (1717 ms to 45 ms). Verified: a real browser test through an 11 s freeze delivers all 72 letters; the old limit delivers 1.</li>
+<li>The same patch (a327956) gives image and file uploads a deadline. Uploads in flight share one allowance sized from all their bytes, at the pace and base the server uses for its own body deadline, plus 15 s to save. A lapsed try goes again once under the same upload id, then the card says &quot;The server did not answer the upload in time. Try again.&quot; Before, a server that held the connection without answering left the card on &quot;Uploading...&quot; forever. Closing the browser panel while it opens is now a quiet cancellation, not a logged &quot;check that the browser engine is installed&quot; failure.</li>
+<li><code>NATIVE_PATCHES</code> applies tar 8, both Basalt patches, then the browser patch, and now the later patches listed above. <code>Native/Apply_Security_Overrides.py</code> applies every patch in the list to a new checkout.</li>
+<li>Fix setup on Windows: Git turned the <code>.patch</code> files into CRLF on checkout and <code>git apply</code> refused the tar 8 patch, which stopped setup. <code>.gitattributes</code> keeps <code>*.patch</code> LF and <code>apply_native_patches</code> sends each patch to git as LF (<code>Tests/test_native_patches.py</code>).</li>
+<li>Add <code>Native/Laptop_Preflight.py</code>, a read only readiness check (tools, drive format and bus, free space, ports, remote Basalt connector), with <code>Tests/test_laptop_preflight.py</code>.</li>
+<li>Add <code>Notes/Browser_Reliability_2026-12-11</code> (Markdown and HTML).</li>
+<li>Add <code>Notes/Core_Bot_Live_Failures_2026-12-11</code> (Markdown and HTML): Basalt over RAC (the old relay address does not answer; Core Bot's Basalt engine now reaches the laptop through the RAC bridge on 127.0.0.1:48767), the 32,768 token window that Core Bot's 34,304 token prompt overflowed, the browser panel and upload stalls, and the remaining freezes from starting programs. A later run recorded 20 qwen4 turns over Basalt with no errors, peaking at 47,848 tokens against a 102,400 token window.</li>
+<li>Add <code>Notes/Core_Bot_Readiness_2026-12-12</code> (Markdown and HTML): the mailbox card cause, <code>gh</code> verified through the keyring and through a Basalt bot, Basalt tool call results, the This computer permission gate, and the readiness brief status.</li>
+</ul>
+<h3>Tests</h3>
+<ul>
+<li>The Basalt session file ACL check accepts OWNER RIGHTS, which Python 3.12.4 and later add to private folders (also a real refusal risk), and symlink tests skip on Windows without the symlink privilege.</li>
+<li>The Claude catalog test no longer inherits <code>CLAUDE_CONFIG_DIR</code>.</li>
+<li>New test files: <code>test_core_bot_no_cloud</code>, <code>test_core_bot_shell_text</code>, <code>test_folder_lock_patch</code>, <code>test_github_cli_mcp</code>, <code>test_laptop_preflight</code>, <code>test_native_patches</code>, <code>test_swap_host_build</code>, <code>test_windows_app_window</code>, <code>test_basalt_vision_relay</code>.</li>
+</ul>
+<h3>Repository and release</h3>
+<ul>
+<li>First public copy, built from one clean snapshot of the private development branch (<code>dev</code>, commit 8af1b43) with a new history. Internal handoff documents and a live infrastructure report were left out, and local machine paths and account details were removed from the notes.</li>
+<li><code>.gitattributes</code> pins line endings for every clone: LF for text, CRLF for <code>.cmd</code> files, binary for icons and images. The integrity manifest depends on exact bytes, so without this a Windows checkout with automatic conversion would fail verification.</li>
+<li>Generated app files are back in step with their sources. In the development branch <code>App/backend/local_trial.py</code> was older than <code>Runtime/local_trial.py</code>, and <code>App/Backend_Source/basalt_routes.py</code> lacked the remote Basalt lines (0.5.5) that the generated <code>App/backend/basalt_routes.py</code> already had, so a rebuild would have dropped the remote mode and the final integrity check of <code>Verify_Core_Bot.cmd</code> failed. The source now carries those lines and <code>Tools/Build_App.py</code> regenerated <code>App/backend/local_trial.py</code>. No other generated file changed.</li>
+<li><code>SHA256SUMS.txt</code> is regenerated for this release and checked by <code>Verify_Core_Bot.cmd</code> on a fresh clone.</li>
+<li>Add <code>THIRD_PARTY_NOTICES.md</code> crediting OpenMausBot (Apache License 2.0) and listing the trademark note.</li>
+<li>No license file is included for the original code in this repository. See the license section of <code>README.md</code>.</li>
+</ul>
+<h2>0.5.5 (2026-12-11)</h2>
+<ul>
+<li>Use remote Basalt in the Basalt connect and chat routes when <code>CORE_BOT_BASALT_MODE=rac_remote</code> is set.</li>
+<li>Add <code>basalt_remote.session</code> with a connection ID from the connector identity. The ID has no key.</li>
+<li>Verified one chat round trip through the paired AI relay.</li>
+</ul>
+<h2>0.5.4 (2026-12-10)</h2>
+<ul>
+<li>Add an opt in remote Basalt mode (<code>CORE_BOT_BASALT_MODE=rac_remote</code>). Core Bot connects only through the Remote Access Core paired AI connector on 127.0.0.1:18080.</li>
+<li>Check the pinned Host certificate, the connector process, the model <code>qwen4-35b-a3b</code> and the private ACL of the key file. Refuse to connect if a check fails.</li>
+<li>Add <code>Native/Deliver_Remote_Basalt_Key.py</code> to rotate the key for each session over RAC and to delete it at session end.</li>
+<li>Let <code>windows_listener</code> check a given port.</li>
+<li>Add tests and <code>Docs/REMOTE_BASALT_SECURITY.md</code>.</li>
+</ul>
+<h2>0.5.3 (2026-12-10)</h2>
+<ul>
+<li>Finish the tar 8 migration. The backup reader replaces the removed brotli and zstd options with maxDecompressionRatio 1. Two upstream tests use createSync and entries().</li>
+<li>Write the exFAT .npmrc only when the drive cannot make hard links. NTFS keeps the normal pnpm layout.</li>
+<li>Refresh SHA256SUMS.txt for the changed files.</li>
+<li>Windows: 5 of 190 Python tests still error. 3 need a temp folder that only the user can read (Basalt session ACL check). 2 need symlink privilege.</li>
+</ul>
+<h2>0.5.2 (2026-12-10)</h2>
+<ul>
+<li>Patch the dependency advisories of the pinned OpenMausBot source. See Native/SECURITY_OVERRIDES.md. Audit before: 1 critical, 46 high. After: 0 critical, 22 high (packager only).</li>
+<li>Upgrade tar to 8.1.7 and migrate the workspace backup to the tar 8 web stream API (Native/Tar_8_Migration.patch).</li>
+<li>Add a secured lockfile (Native/pnpm-lock.secured.yaml) and an .npmrc for exFAT drives.</li>
+<li>Prepare.py applies the overrides to each new checkout.</li>
+</ul>
+<h2>0.5.1 (2026-12-10)</h2>
+<ul>
+<li>Add the ChatGPT Bridge Responder in Bridge/. It answers ping and capabilities and queues other requests for a Grok Bot agent.</li>
+<li>Fix the pinned source fetch on drives that do not record file ownership (exFAT). Git now gets safe.directory for the new checkout only.</li>
+<li>Windows note: 5 of 190 Python tests need symlink privilege or a live Basalt listener. They error on a normal Windows account.</li>
+</ul>
+<h2>0.5.0 (2026-12-10)</h2>
+<p>Prepare the pinned actual OpenMausBot source as the primary application. Add native fleet patch and local Basalt ACP adapter, owner guided build and launch, private task transfer journal, source identity checks and acceptance notes. Preserve the 0.4.4 app and all recovered history. Source transfer and Windows native build remain blocked in this environment. No remote push or installer release.</p>
+<h2>0.4.4 (2026-12-10)</h2>
+<p>Reuse the existing authenticated Basalt session and exact Qwen model. Add a local chat panel to the native app, explicit session connection helper and native profile metadata. Verify same user listener, private key file, model identity and bounded chat. Preserve native Agent Cursor handoff and existing runtime. No new model installation or cloud fallback. Windows and native tool acceptance remain pending.</p>
+<h2>0.4.3 (2026-12-10)</h2>
+<p>Recover actual 0.4.2 package; add loopback local model trial and reviewed text import, native Agent Cursor settings navigation and explicit unsent chat handoff, focused agent instructions and indexed start page. No extra native app grants, no direct cursor backend, no provider certification or remote publication.</p>
+<h2>0.4.2 (2026-12-08)</h2>
+<p>Add atomic rule audit publication, stale report detection, owner only rules status route, and a scoped catalog import utility for complete reviewed native or WeKnora exports. Keep rule content in the canonical vault. Tested 152 Python and 18 JavaScript cases locally. No live host or Git publication.</p>
+<h2>0.4.1 (2026-12-08)</h2>
+<p>Deduplicate identical approved rule renderings, retain alias provenance, audit potential competing rules and generated export drift, and document GitHub connection diagnostics. Do not mutate the canonical vault or change connector permissions. No release tag or remote push.</p>
+<h2>0.4.0 (2026-12-08)</h2>
+<p>Add approved vault index loading, bounded memory projection, owner reviewed taxonomy proposals, indexed search with source revision checks, read-only native app audit route, native memory and skill navigation, synthetic performance benchmark, and upstream WeKnora patch preparation. Add source mapping, continual learning instructions, performance comparison plan and local release gates. No release tag or remote push.</p>
+<h2>0.3.0 (2026-12-08)</h2>
+<p>Add native host readiness discovery and explicit provider readback. Replace automatic embedding with native chat launch to keep current provider identity and approvals visible. Add bounded local HTTP clients for Command Core and WeKnora. Reserve send IDs durably before dispatch. Add advisory MCP HTTP and stdio transports with independent bearer scopes. Add an ACP wire client and owner initiated validation utility. Add integration templates and local wire tests. Keep Rust conversion local. No release tag or remote push.</p>
+<h2>0.2.0 (2026-12-08)</h2>
+<p>Add native session creation, provider selection, signed advisory messages and scoped retrieval baseline.</p>
+</main></body></html>

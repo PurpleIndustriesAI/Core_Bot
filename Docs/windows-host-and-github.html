@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Core Bot on Windows</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1f1830; --muted:#554768; --page:#f8f6fc; --panel:#fff;
+    --line:#d9cde8; --accent:#5a26a8; --diagram:#eee5fa; --diagram-ink:#302149 }
+  @media (prefers-color-scheme:dark) { :root { --ink:#f2eafa; --muted:#c7b9d8; --page:#131119;
+    --panel:#201925; --line:#473853; --accent:#d6b3ff; --diagram:#332344; --diagram-ink:#f2eafa } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--page); color:var(--ink); font:1rem/1.6 system-ui,sans-serif }
+  main { max-width:56rem; margin:auto; padding:clamp(1rem, 5vw, 3rem) }
+  h1,h2 { line-height:1.15; letter-spacing:-.025em }
+  h1 { font-size:clamp(2.2rem, 7vw, 4.25rem); margin:0 0 1rem }
+  h2 { font-size:1.55rem; margin:2.2rem 0 .6rem }
+  p { max-width:70ch }
+  .lead { color:var(--muted); font-size:1.12rem }
+  figure { background:var(--panel); border:1px solid var(--line); border-radius:1rem; padding:1rem; margin:1.55rem 0 }
+  figure svg { width:100%; max-width:38rem; height:auto; display:block; margin:auto }
+  figcaption { color:var(--muted); padding:.5rem 0 0 }
+  table { width:100%; border-collapse:collapse }
+  th,td { text-align:left; padding:.7rem; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--accent) }
+  code { font-size:.9em; overflow-wrap:anywhere }
+  pre { padding:1rem; background:var(--panel); border:1px solid var(--line); border-radius:.65rem;
+    white-space:pre-wrap; overflow-wrap:anywhere }
+  pre code { font-size:.83rem }
+</style>
+<main>
+<header>
+  <h1>Core Bot on Windows</h1>
+  <p class="lead">The native desktop host makes the Windows computer available to Core Bot. The same purple pentagon with black eyes and a black smile appears in the app, on the taskbar and as Core Bot’s main avatar. Choose <strong>Body → Pentagon</strong> when editing another bot.</p>
+</header>
+<figure>
+  <svg viewBox="0 0 564 176" role="img" aria-label="Core Bot connects to Windows for screen access and uses a separate authorized GitHub CLI integration.">
+    <path d="M204 87H248V44H281M248 87V132H281" fill="none" stroke="var(--accent)" stroke-width="3"/>
+    <rect x="15" y="53" width="189" height="68" rx="12" fill="var(--diagram)"/>
+    <rect x="281" y="13" width="269" height="60" rx="12" fill="var(--diagram)"/>
+    <rect x="281" y="102" width="269" height="60" rx="12" fill="var(--diagram)"/>
+    <g fill="var(--diagram-ink)" font-family="system-ui, sans-serif" font-size="17" text-anchor="middle">
+      <text x="110" y="92">Core Bot workspace</text>
+      <text x="416" y="49">Native Windows controller</text>
+      <text x="416" y="138">Authorized GitHub CLI tools</text>
+    </g>
+  </svg>
+  <figcaption>Screen access and GitHub tools use independent permissions.</figcaption>
+</figure>
+<section>
+  <h2>Start the workspace</h2>
+  <p>Open <strong>Core Bot</strong> from Start on the Windows computer that owns the workspace. In <strong>Screen → Works on</strong>, <strong>This computer</strong> becomes available after the native controller is ready. Core Bot applies the current computer and bot permission settings when a bot requests access.</p>
+  <p>An installed web app uses browser capabilities. Its Screen panel explains when to use the native Windows app.</p>
+</section>
+<section>
+  <h2>Providers and vision</h2>
+  <p>FreeChain uses its own chain link artwork in the model picker. The gateway on Miku uses the free OpenRouter route. Online inference requires an OpenRouter key configured in FreeChain.</p>
+  <p>Open <strong>Settings → Devices → Basalt Vision</strong> to see the methods the relay advertises. Their model choices remain available in the conversation’s model picker.</p>
+  <table>
+    <thead><tr><th scope="col">Method</th><th scope="col">What it sends to Basalt</th></tr></thead>
+    <tbody>
+      <tr><td>Model vision</td><td>The image when the paired model supports images</td></tr>
+      <tr><td>Windows OCR</td><td>Text extracted from the image</td></tr>
+      <tr><td>OpenCV</td><td>A description of its layout and structure</td></tr>
+    </tbody>
+  </table>
+  <p>The usage strip keeps the regular Basalt provider and other eligible engines. The vision relay appears with its methods in Devices.</p>
+</section>
+<section>
+  <h2>GitHub access</h2>
+  <p>The owner can grant GitHub CLI tools to a particular bot. The tool uses the verified Windows CLI installation and checks the existing PurpleIndustriesAI sign in before listing repositories. AuthSentinel records the operation and outcome without credentials or repository contents.</p>
+  <table>
+    <thead><tr><th scope="col">Command</th><th scope="col">Available result</th></tr></thead>
+    <tbody>
+      <tr><td><code>gh --version</code></td><td>Installed version</td></tr>
+      <tr><td><code>gh api user --jq .login</code></td><td>Verified account</td></tr>
+      <tr><td><code>gh repo list PurpleIndustriesAI --limit 10</code></td><td>Up to ten repository names</td></tr>
+    </tbody>
+  </table>
+  <p>Use these tools for the listed operations even when screen access is off. The repository output contains names so the whole list fits in the conversation.</p>
+  <p>To grant a separately authorized bot access, add a connection under a unique name in the documented <code>config.json</code> MCP section while the workspace is stopped. Set the <code>bot</code> field to its exact ID and use the verified Python and GitHub CLI executable paths and the installed <code>github_cli_mcp.py</code>. Disable the connection in Core Bot’s integration settings when access should end.</p>
+</section>
+<section>
+  <h2>Build and recovery</h2>
+  <p>Prepare the pinned native source, verify the Electron archive, build the web and server outputs, and stage the native Windows host.</p>
+  <pre><code>pnpm build
+pnpm build:server
+node scripts/prepare-cua-win.mjs
+python Native/Stage_Windows_Host.py --source SOURCE --archive ELECTRON_ZIP --ui WEB_OUTPUT --server SERVER_OUTPUT --destination NEW_PACKAGE</code></pre>
+  <p>Keep a private recovery copy of the workspace database and configuration before changing hosts. Use NTFS for the workspace so the lease can prevent concurrent writes. Miku uses loopback port 5199.</p>
+  <pre><code>python Native/Launch.py --source SOURCE --data-dir WORKSPACE --windows-host CORE_BOT_EXE --windows-profile DESKTOP_PROFILE --port 5199</code></pre>
+  <p>The staged build is unsigned and its Electron archive is checksum verified. Preserve the upstream license notices and use an owner approved signed package if Windows requires one. Terminal sign in uses the normal Core Bot approval card.</p>
+</section>
+<section>
+  <h2>Verified on Miku</h2>
+  <p>The native renderer reported Windows and a ready embedded controller. The workspace reopened with the same 26 bot identities. Docket used Basalt over Remote Access Core and received real tool results for GitHub CLI 2.103.2, PurpleIndustriesAI, and ten repository names in one result. AuthSentinel recorded completion for each operation. The checks ran locally without GitHub Actions.</p>
+  <p>The provider update kept the same server process while a bot job was active. An approved browser session opened the live Devices page and showed Model vision, Windows OCR and OpenCV. The picker tests verified FreeChain’s artwork and the exclusion of the Basalt Vision relay from usage. FreeChain reported a healthy local gateway and an OpenRouter route awaiting a key.</p>
+</section>
+</main>
+</html>

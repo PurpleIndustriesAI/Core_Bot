@@ -1,0 +1,4 @@
+PASS: real Linux listener identity, private reference and authenticated model catalog
+PASS: default CLI discovered existing session using the test-only port override
+PASS: owner gated app chat route to real authenticated loopback fixture
+PASS: stale listener refused; no service restart or cloud fallback

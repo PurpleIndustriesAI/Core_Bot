@@ -1,0 +1,174 @@
+diff --git a/src/components/ProviderIcons.tsx b/src/components/ProviderIcons.tsx
+--- a/src/components/ProviderIcons.tsx
++++ b/src/components/ProviderIcons.tsx
+@@ -293,5 +293,5 @@
+ 
+ export function InstanceProviderMark({ instance, size = 16, className, subtle = false }: IconProps & {
+-  instance: Pick<InstanceInfo, "driverKind" | "icon">;
++  instance: Pick<InstanceInfo, "driverKind" | "icon"> & Partial<Pick<InstanceInfo, "displayName">>;
+   subtle?: boolean;
+ }) {
+@@ -310,4 +310,7 @@
+     return <PresetProviderMark preset={instance.icon.preset} size={size} className={className} />;
+   }
++  if (instance.driverKind === "openai-compat" && /^freechain(?: api)?$/i.test(instance.displayName?.trim() ?? "")) {
++    return <img data-mark="freechain" src="/freechain-mark.png" alt="" width={size} height={size} className={className} />;
++  }
+   return <ProviderMark driverKind={instance.driverKind} size={size} className={className} />;
+ }
+diff --git a/src/components/EngineUsage.tsx b/src/components/EngineUsage.tsx
+--- a/src/components/EngineUsage.tsx
++++ b/src/components/EngineUsage.tsx
+@@ -251,5 +251,5 @@
+   return (
+     <span data-usage-mark className="flex size-3.5 shrink-0 items-center justify-center">
+-      <InstanceProviderMark instance={entry.instance} size={14} />
++      <InstanceProviderMark instance={{ ...entry.instance, displayName: entry.name }} size={14} />
+     </span>
+   );
+diff --git a/src/components/settings/pages/DevicesPage.tsx b/src/components/settings/pages/DevicesPage.tsx
+--- a/src/components/settings/pages/DevicesPage.tsx
++++ b/src/components/settings/pages/DevicesPage.tsx
+@@ -4,4 +4,5 @@
+ import { deviceGroup, privateNetwork, groupByKind, type Device, type DeviceAction, type DeviceGroup, type PrivateNetwork } from "@/lib/devices";
+ import { productName } from "@/lib/brand";
++import { basaltVisionMethods } from "@/lib/basalt-vision";
+ import { copyText } from "@/lib/copy-text";
+ import { t } from "@/lib/i18n";
+@@ -31,5 +32,5 @@
+ import { companionAccountBridge, usePhoneSetupController } from "../../PhoneSetupFlow";
+ import { canPairDevices, pairingBlockedReason } from "../../ServerPairingCard";
+-import { SettingsGroup, SettingsMark } from "../../SettingsPrimitives";
++import { SettingsGroup, SettingsMark, SettingsRows } from "../../SettingsPrimitives";
+ import { PlaceBadge } from "../SettingsNav";
+ import { SettingsSkeletonCard } from "../SettingsStates";
+@@ -71,4 +72,24 @@
+ 
+ type Adding = { start: AddKind | null; from: string; keys: boolean; ask?: PairAsk };
++
++function BasaltVisionMethods() {
++  const instances = useStoreSelector((state) => state.instances);
++  const methods = basaltVisionMethods(instances);
++  if (!methods.length) return null;
++  return (
++    <SettingsGroup label={t("coreBot.basaltVision.title")} block="basalt-vision">
++      <SettingsRows>
++        <dl className="divide-y divide-ink/10">
++          {methods.map((method) => (
++            <div key={method.id} className="px-4 py-2.5 text-[13px] leading-[18px]">
++              <dt className="font-medium text-ink">{t(`coreBot.basaltVision.${method.kind}`)}</dt>
++              <dd className="text-ink-secondary">{t(`coreBot.basaltVision.${method.kind}Description`)}</dd>
++            </div>
++          ))}
++        </dl>
++      </SettingsRows>
++    </SettingsGroup>
++  );
++}
+ 
+ export function DevicesPage() {
+@@ -377,4 +398,5 @@
+         {ctx.advanced && !ctx.cloud && (ctx.here || access.pairingCodes === true) && canPairDevices(access.session) ? <ComputerNameMore /> : null}
+       </>} />
++    {!ctx.cloud && <BasaltVisionMethods />}
+     {canShare && <AccessList version={accessVersion} onChanged={() => { accessChanged(); refresh(); }} />}
+     {groups.map((entry) => {
+diff --git a/src/components/ModelPicker.usage.test.ts b/src/components/ModelPicker.usage.test.ts
+--- a/src/components/ModelPicker.usage.test.ts
++++ b/src/components/ModelPicker.usage.test.ts
+@@ -400,16 +400,18 @@
+ 
+   it("keeps a letter mark inside its 14 px box, so an endpoint without a brand mark still shows its name", async () => {
+-    // A letter mark fills whatever holds it; unboxed in a pill it took the whole pill and left FreeChain's name no room.
+-    const freeChain: InstanceInfo = {
+-      ...claude, instanceId: "openai-compat-free", driverKind: "openai-compat", displayName: "FreeChain API", access: "custom",
+-      models: { default: "openrouter/free", options: [{ id: "openrouter/free", label: "OpenRouter free" }] },
++    const gateway: InstanceInfo = {
++      ...claude, instanceId: "openai-compat-gateway", driverKind: "openai-compat", displayName: "Local Gateway", access: "custom",
++      models: { default: "auto", options: [{ id: "auto", label: "Auto" }] },
+     };
+-    fixture.instances = [...fixture.instances, freeChain];
++    fixture.instances = [...fixture.instances, gateway, { ...gateway, instanceId: "openai-compat-free", displayName: "FreeChain API" }];
+     const menu = await open();
+-    const pill = pills(menu).find((each) => each.dataset.usageEngine === "openai-compat-free")!;
++    const pill = pills(menu).find((each) => each.dataset.usageEngine === "openai-compat-gateway")!;
+     const box = pill.querySelector<HTMLElement>("[data-usage-mark]");
+     expect(box?.className).toContain("size-3.5");
+     expect(box?.textContent).toBe("O");
+-    expect(pill.lastElementChild?.textContent).toBe("FreeChain API");
++    expect(pill.lastElementChild?.textContent).toBe("Local Gateway");
++    const freeChain = pills(menu).find((each) => each.dataset.usageEngine === "openai-compat-free")!;
++    expect(freeChain.querySelector('[data-mark="freechain"]')?.getAttribute("src")).toBe("/freechain-mark.png");
++    expect(freeChain.lastElementChild?.textContent).toBe("FreeChain API");
+     for (const each of pills(menu).filter((one) => one.hasAttribute("data-usage-none"))) {
+       expect(each.firstElementChild?.hasAttribute("data-usage-mark")).toBe(true);
+diff --git a/src/lib/usage-engines.ts b/src/lib/usage-engines.ts
+--- a/src/lib/usage-engines.ts
++++ b/src/lib/usage-engines.ts
+@@ -1,4 +1,5 @@
+ // Which AIs the model menu's usage strip lists: every connected one, not only those that report usage.
+ import type { InstanceInfo } from "@/state/store";
++import { isBasaltVisionRelay } from "./basalt-vision";
+ import { reportsUsage, type EngineLimit } from "@/lib/limit-resets";
+ 
+@@ -63,5 +64,9 @@
+ /** The strip's entries: the AIs that report usage first, in the server's order, then every other connected AI. */
+ export function usageStripEntries(instances: readonly StripInstance[], limits: readonly EngineLimit[]): UsageStripEntry[] {
+-  return [...limits.filter(reportsUsage), ...unreadUsageEngines(instances, limits)];
++  const visionRelays = new Set(instances.filter(isBasaltVisionRelay).map((instance) => instance.instanceId));
++  return [
++    ...limits.filter((limit) => reportsUsage(limit) && !visionRelays.has(limit.engine)),
++    ...unreadUsageEngines(instances.filter((instance) => !visionRelays.has(instance.instanceId)), limits),
++  ];
+ }
+ 
+diff --git a/src/lib/usage-engines.test.ts b/src/lib/usage-engines.test.ts
+--- a/src/lib/usage-engines.test.ts
++++ b/src/lib/usage-engines.test.ts
+@@ -5,4 +5,5 @@
+ import type { EngineLimit } from "../../shared/limit-reset";
+ import type { InstanceInfo } from "@/state/store";
++import { basaltVisionMethods } from "./basalt-vision";
+ import { isUnreadUsage, showsUsagePills, showsUsageStrip, unreadUsageEngines, usageStripEntries, type UsageStripEntry } from "./usage-engines";
+ 
+@@ -29,4 +30,16 @@
+ 
+ describe("the usage strip's engines", () => {
++  it("shows Basalt Vision methods in Devices and keeps the relay out of usage", () => {
++    const relay = engine("basalt-vision", "openai-compat", "Basalt Vision via RAC", {
++      models: { default: "qwen", options: ["qwen", "qwen-ocr", "qwen-opencv"].map((id) => ({ id, label: id })) },
++    });
++    expect(ids(usageStripEntries([relay, basalt, claude], [limit(relay.instanceId, "Basalt Vision via RAC", 10), ...reported])))
++      .toEqual(["claude", "codex", "opencodeGo", "coreBotBasalt"]);
++    expect(basaltVisionMethods([relay, basalt])).toEqual([
++      { id: "qwen", kind: "native" },
++      { id: "qwen-ocr", kind: "ocr" },
++      { id: "qwen-opencv", kind: "opencv" },
++    ]);
++  });
+   it("lists Antigravity, Kimi and Basalt after the AIs that report usage, in the instance list's order", () => {
+     const entries = usageStripEntries([basalt, kimi, notInstalled, claude, codex, antigravity, opencode], reported);
+diff --git a/src/lib/basalt-vision.ts b/src/lib/basalt-vision.ts
+new file mode 100644
+--- /dev/null
++++ b/src/lib/basalt-vision.ts
+@@ -0,0 +1,19 @@
++import type { InstanceInfo } from "@/state/store";
++
++type Provider = Pick<InstanceInfo, "driverKind" | "displayName" | "models">;
++
++export function isBasaltVisionRelay(provider: Pick<Provider, "driverKind" | "displayName">): boolean {
++  return provider.driverKind === "openai-compat" && provider.displayName.trim().toLowerCase() === "basalt vision via rac";
++}
++
++export function basaltVisionMethods(providers: readonly Provider[]) {
++  const models = new Set(providers.filter(isBasaltVisionRelay).flatMap((provider) =>
++    provider.models.options.map((model) => model.id)));
++  const methods = new Map<string, "native" | "ocr" | "opencv">();
++  for (const id of models) {
++    if (id.endsWith("-ocr")) methods.set(id, "ocr");
++    else if (id.endsWith("-opencv")) methods.set(id, "opencv");
++    else if (models.has(`${id}-ocr`) || models.has(`${id}-opencv`)) methods.set(id, "native");
++  }
++  return Array.from(methods, ([id, kind]) => ({ id, kind }));
++}

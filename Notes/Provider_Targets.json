@@ -1,0 +1,212 @@
+[
+  {
+    "id": "codex",
+    "label": "Codex CLI",
+    "transport": "command_core",
+    "source_status": "documented",
+    "live_verified": false
+  },
+  {
+    "id": "claude",
+    "label": "Claude Code",
+    "transport": "command_core",
+    "source_status": "documented",
+    "live_verified": false
+  },
+  {
+    "id": "openai_compatible",
+    "label": "OpenAI Compatible API",
+    "transport": "command_core",
+    "source_status": "documented",
+    "live_verified": false
+  },
+  {
+    "id": "grok_build",
+    "label": "Grok Build CLI",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "grok_bot",
+    "label": "Grok Bot",
+    "transport": "grok_bot_bridge",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "cursor_legacy",
+    "label": "Cursor Agent CLI (legacy)",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "kiro",
+    "label": "Kiro Crew",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "deepseek_harness",
+    "label": "DeepSeek Harness",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "hermes",
+    "label": "Hermes Agent",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "kimi",
+    "label": "Kimi Code",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "gemini",
+    "label": "Gemini CLI",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "antigravity",
+    "label": "Antigravity",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "opencode",
+    "label": "OpenCode",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "qwen_cli",
+    "label": "Qwen CLI",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "copilot",
+    "label": "GitHub Copilot",
+    "transport": "acp",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "freechain",
+    "label": "FreeChain",
+    "transport": "api",
+    "source_status": "documented_profile",
+    "live_verified": false
+  },
+  {
+    "id": "bedrock",
+    "label": "Amazon Bedrock",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "ergo",
+    "label": "Amazon Ergo",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "muse",
+    "label": "Muse",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "classic",
+    "label": "ChatGPT Classic",
+    "transport": "command_core",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "orion",
+    "label": "Orion Dots",
+    "transport": "command_core",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "origin",
+    "label": "Origin",
+    "transport": "command_core",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "qwen_local",
+    "label": "Local Qwen",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "ollama",
+    "label": "Ollama",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "lm_studio",
+    "label": "LM Studio",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "vllm",
+    "label": "vLLM",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "qwengine",
+    "label": "Qwengine",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "basalt",
+    "label": "Basalt",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "deepseek_api",
+    "label": "DeepSeek API",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  },
+  {
+    "id": "custom",
+    "label": "Custom Provider",
+    "transport": "api",
+    "source_status": "requested",
+    "live_verified": false
+  }
+]

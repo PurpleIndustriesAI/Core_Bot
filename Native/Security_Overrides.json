@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "reason": "Patch advisories reported by pnpm audit at upstream revision 551b3a887f8fca2b2302af36e27132512177d92e",
+  "dependencies": {
+    "tar": "8.1.7",
+    "ws": "8.23.2"
+  },
+  "overrides": {
+    "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
+    "undici@>=7.0.0 <7.30.5": "7.30.5",
+    "undici@<6.29.2": "6.29.2",
+    "sharp@<0.35.6": "0.35.6",
+    "brace-expansion@<1.1.22": "1.1.22",
+    "brace-expansion@>=2.0.0 <2.1.8": "2.1.8",
+    "brace-expansion@>=4.0.0 <5.1.4": "5.1.4",
+    "js-yaml@>=4.0.0 <4.3.3": "4.3.3",
+    "dompurify": "3.5.1",
+    "ws@>=8.0.0 <8.23.2": "8.23.2",
+    "zod@>=4.0.0 <4.6.7": "4.6.7",
+    "vitest@>=4.0.0 <4.1.12": "4.1.12",
+    "@vitest/mocker@>=4.0.0 <4.1.12": "4.1.12",
+    "terser@>=5.0.0 <5.51.3": "5.51.4",
+    "next@>=16.0.0 <16.4.5": "16.5.1"
+  }
+}

@@ -1,0 +1,7 @@
+# Line endings are pinned for every clone, so SHA256SUMS.txt matches on any platform.
+* text=auto eol=lf
+*.patch text eol=lf
+# Batch files keep CRLF in the repository itself and are never converted.
+*.cmd -text
+*.ico binary
+*.png binary

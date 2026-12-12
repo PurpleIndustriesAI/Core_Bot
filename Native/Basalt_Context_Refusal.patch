@@ -1,0 +1,153 @@
+diff --git a/server/drivers/chat-size-limit.test.ts b/server/drivers/chat-size-limit.test.ts
+index c485eb7..b60987a 100644
+--- a/server/drivers/chat-size-limit.test.ts
++++ b/server/drivers/chat-size-limit.test.ts
+@@ -8,7 +8,7 @@ import type { SendTurnInput } from "../contracts.ts";
+ import { recordEvents } from "../testing/events.ts";
+ import { removeTempDir } from "../testing/cleanup.ts";
+ import { requestTooLargeMessage } from "../../shared/request-too-large.ts";
+-import { IMAGE_OMITTED, refusesRequestSize, shareThatFits, smallerResend, TOOL_OUTPUT_OMITTED, TOOL_OUTPUT_SHORTENED } from "./chat-size-limit.ts";
++import { IMAGE_OMITTED, refusedWindow, refusesRequestSize, shareThatFits, smallerResend, TOOL_OUTPUT_OMITTED, TOOL_OUTPUT_SHORTENED } from "./chat-size-limit.ts";
+ import type { OpenAIChatMessage } from "./openai-chat.ts";
+ import { RETRY_MAX_ATTEMPTS } from "./retry.ts";
+ import { OpenAICompatDriver } from "./openai-compat.ts";
+@@ -17,6 +17,10 @@ const NGINX_413 = "<html>\r\n<head><title>413 Request Entity Too Large</title></
+ const CONTEXT_CODE = '{"error":{"code":"context_length_exceeded","message":"This model\'s maximum context length is 262142 tokens. Your messages resulted in 555619 tokens."}}';
+ const CONTEXT_TYPE = '{"error":{"type":"context_length_exceeded","message":"prompt is too long: 300000 tokens > 262144 maximum"}}';
+ const LLAMA_CPP = '{"error":{"code":400,"message":"request (98312 tokens) exceeds the available context size (98304 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":98312,"n_ctx":98304}}';
++const basaltText = (prompt: number, output: number, window: number) => `request exceeds the context window: prompt (${prompt} tokens) + max tokens (${output}) exceeds the context (${window}); requests are never truncated. Send a smaller max_tokens (at most ${Math.max(0, window - prompt)} here), or start the server with --fit-max-tokens (or set "fit-max-tokens": true in the "engine" section or a model entry of the --config file) to shorten it to the room left`;
++/** Basalt 0.7.2, through the Remote Access Core relay, 11 December 2026. */
++const BASALT = JSON.stringify({ error: { message: basaltText(40144, 3056, 32768), type: "invalid_request_error" } });
++const BASALT_PLAIN = basaltText(40144, 3056, 32768);
+ const SIZE_REFUSALS = [
+   { name: "HTTP 413", status: 413, body: NGINX_413 },
+   { name: "HTTP 400 error.code", status: 400, body: CONTEXT_CODE },
+@@ -36,6 +40,8 @@ describe("refusesRequestSize", () => {
+     [400, CONTEXT_CODE],
+     [400, CONTEXT_TYPE],
+     [400, LLAMA_CPP],
++    [400, BASALT],
++    [400, BASALT_PLAIN],
+   ])("reads HTTP %i %j as a size refusal", (status, body) => {
+     expect(refusesRequestSize(status, body)).toBe(true);
+   });
+@@ -51,6 +57,9 @@ describe("refusesRequestSize", () => {
+     [400, '{"error":{"type":"context_length_exceeded_extra"}}'],
+     [400, '{"error":{"message":"exceed_context_size_error"}}'],
+     [500, LLAMA_CPP],
++    [500, BASALT],
++    [400, "request exceeds the context window"],
++    [400, basaltText(40144, 3056, Number.MAX_SAFE_INTEGER + 1)],
+     [400, "null"],
+     [400, "[]"],
+     [400, '{"error":'],
+@@ -74,6 +83,20 @@ describe("shareThatFits", () => {
+     expect(shareThatFits('{"error":{"type":"exceed_context_size_error","n_prompt_tokens":100,"n_ctx":100}}')).toBeCloseTo(0.8);
+   });
+
++  it("keeps what fits the window Basalt counted, after the reply it reserves", () => {
++    expect(shareThatFits(BASALT)).toBeCloseTo(((32768 - 3056) / 40144) * 0.8, 3);
++    expect(shareThatFits(BASALT_PLAIN)).toBeCloseTo(((32768 - 3056) / 40144) * 0.8, 3);
++    expect(refusedWindow(BASALT)).toBe(32768);
++    expect(refusedWindow(BASALT_PLAIN)).toBe(32768);
++  });
++
++  it.each([
++    basaltText(29000, 3000, 32768),
++    basaltText(40000, 40000, 32768),
++  ])("says nothing about a Basalt count that would not have refused, or leaves no room: %s", (body) => {
++    expect(shareThatFits(body)).toBeUndefined();
++  });
++
+   it.each([
+     CONTEXT_CODE, CONTEXT_TYPE, NGINX_413, "",
+     '{"error":{"type":"exceed_context_size_error","n_prompt_tokens":99,"n_ctx":100}}',
+@@ -355,6 +378,30 @@ describe("an OpenAI-compatible provider that refuses large requests", () => {
+     expect(f.errors()).toEqual([message]);
+   });
+
++  /** Basalt reserves its default reply length inside the window and refuses when the prompt and that reply do not fit. */
++  const basalt = (window: (firstTokens: number) => number, reply = 3056) => {
++    let context: number | undefined;
++    return (bytes: number) => {
++      const prompt = tokens(bytes);
++      context ??= window(prompt);
++      if (prompt + reply <= context) return null;
++      return { status: 400, body: JSON.stringify({ error: { message: basaltText(prompt, reply, context), type: "invalid_request_error" } }) };
++    };
++  };
++
++  it("resends a turn Basalt refuses for its window with the earlier history trimmed", async () => {
++    vi.spyOn(console, "warn").mockImplementation(() => {});
++    let window = 0;
++    const f = await provider(basalt((first) => window = Math.floor(first * 0.95)));
++    const done = await f.run({ system: "Fixture system prompt.", transcript: transcript(20, 3_000) });
++    expect(done).toMatchObject({ ok: true });
++    const sent = f.requests.at(-1)!;
++    expect(tokens(sent.bytes) + 3056).toBeLessThanOrEqual(window);
++    expect(sent.messages.at(-1)).toEqual(f.requests[0]!.messages.at(-1));
++    expect(f.retries()[0]).toMatchObject({ attempt: 1, reason: "request_too_large" });
++    expect(f.errors()).toEqual([]);
++  });
++
+   it("resends a request llama.cpp counts at three times its window small enough to fit, where half would not", async () => {
+     vi.spyOn(console, "warn").mockImplementation(() => {});
+     const f = await provider(llamaCpp((first) => Math.floor(first / 3)));
+diff --git a/server/drivers/chat-size-limit.ts b/server/drivers/chat-size-limit.ts
+index a37bdd3..56f4879 100644
+--- a/server/drivers/chat-size-limit.ts
++++ b/server/drivers/chat-size-limit.ts
+@@ -10,8 +10,28 @@ const TOO_LARGE = /\b(?:request entity|payload|request) too large\b/i;
+ /** OpenAI's context_length_exceeded, and llama.cpp server's exceed_context_size_error (seen on b12532, streamed or not). */
+ const CONTEXT_REFUSALS: ReadonlySet<unknown> = new Set(["context_length_exceeded", "exceed_context_size_error"]);
+
++/** Basalt 0.7.2 refuses in words: "request exceeds the context window: prompt (P tokens) + max tokens (R) exceeds the
++ * context (W)". It reserves its default reply length R inside the window and never truncates. */
++const PROMPT_AND_REPLY_OVER_WINDOW = /request exceeds the context window: prompt \((\d+) tokens\) \+ max tokens \((\d+)\) exceeds the context \((\d+)\)/;
++
+ const WINDOW_FILLED_BY_RESEND = 0.8;
+
++interface ReplyReservingRefusal {
++  prompt: number;
++  reply: number;
++  window: number;
++}
++
++function replyReservingRefusal(body: string): ReplyReservingRefusal | undefined {
++  const match = PROMPT_AND_REPLY_OVER_WINDOW.exec(body);
++  if (!match) return undefined;
++  const prompt = Number(match[1]), reply = Number(match[2]), window = Number(match[3]);
++  if (![prompt, reply, window].every(Number.isSafeInteger) || prompt <= 0 || window <= 0 || reply <= window - prompt) {
++    return undefined;
++  }
++  return { prompt, reply, window };
++}
++
+ function bodyError(body: string): Record<string, unknown> | undefined {
+   try {
+     return object(object(JSON.parse(body))?.error);
+@@ -24,17 +44,22 @@ export function refusesRequestSize(status: number, body: string): boolean {
+   if (status === 413 || TOO_LARGE.test(body)) return true;
+   if (status !== 400) return false;
+   const error = bodyError(body);
+-  return error?.code === "context_length_exceeded" || CONTEXT_REFUSALS.has(error?.type);
++  return error?.code === "context_length_exceeded" || CONTEXT_REFUSALS.has(error?.type) || replyReservingRefusal(body) !== undefined;
+ }
+
+ /** The window a refused request was counted against: llama.cpp's n_ctx, its context per slot. */
+ export function refusedWindow(body: string): number | undefined {
+   const window = bodyError(body)?.n_ctx;
+-  return typeof window === "number" && Number.isSafeInteger(window) && window > 0 ? window : undefined;
++  return typeof window === "number" && Number.isSafeInteger(window) && window > 0 ? window : replyReservingRefusal(body)?.window;
+ }
+
+ /** The share of a refused request that fits the window its provider counted (llama.cpp's n_ctx of n_prompt_tokens). */
+ export function shareThatFits(body: string): number | undefined {
++  const reserving = replyReservingRefusal(body);
++  if (reserving) {
++    const room = reserving.window - reserving.reply;
++    return room > 0 ? (room / reserving.prompt) * WINDOW_FILLED_BY_RESEND : undefined;
++  }
+   const window = refusedWindow(body), prompt = bodyError(body)?.n_prompt_tokens;
+   if (window === undefined || typeof prompt !== "number" || prompt < window) return undefined;
+   return window / prompt * WINDOW_FILLED_BY_RESEND;

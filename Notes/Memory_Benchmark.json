@@ -1,0 +1,17 @@
+{
+  "environment": {
+    "python": "3.13.5",
+    "platform": "Linux"
+  },
+  "records": 10000,
+  "queries": 200,
+  "exact_hits": 200,
+  "init_ms": 7.629,
+  "ingest_ms": 125.636,
+  "search_p50_ms": 0.41,
+  "search_p95_ms": 0.581,
+  "search_max_ms": 0.946,
+  "audit_ms": 110.023,
+  "healthy": true,
+  "database_bytes": 4046848
+}

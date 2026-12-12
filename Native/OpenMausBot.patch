@@ -1,0 +1,32 @@
+--- a/server/instance-fleets.ts
++++ b/server/instance-fleets.ts
+@@ -25,6 +25,7 @@
+ // Google retired Gemini CLI for the free/Pro/Ultra tiers on 2026-06-18; enterprise licences restore it with
+ // `{"instances": {"gemini": {"driver": "geminiAgent"}}}`.
+ export const DEFAULT_FLEET: InstanceConfigMap = {
++  coreBotBasalt: { driver: "customAcp", displayName: "Basalt Qwen Local", config: { cli: process.env.CORE_BOT_BASALT_ACP_COMMAND ?? "" } },
+   grokBuild: { driver: "grokBuild" },
+   grok: { driver: "grokAgent" },
+   kimi: { driver: "kimiAgent" },
+@@ -69,6 +70,7 @@
+ 
+ /** Added to a saved fleet that holds a product engine (claude, grok or codex), when it lacks them. */
+ export const PRODUCT_FLEET_ADDITIONS = {
++  coreBotBasalt: { driver: "customAcp", displayName: "Basalt Qwen Local", config: { cli: process.env.CORE_BOT_BASALT_ACP_COMMAND ?? "" } },
+   grokBuild: { driver: "grokBuild" },
+   grok: { driver: "grokAgent" },
+   chatgpt: { driver: "codex", displayName: "ChatGPT plan", config: { authMode: "chatgpt-plan" } },
+--- a/src/lib/brand.ts
++++ b/src/lib/brand.ts
+@@ -15,9 +15,9 @@
+   notice?: string;
+ }
+ 
+-export const DEFAULT_BRAND: Brand = { name: "OpenMausBot" };
++export const DEFAULT_BRAND: Brand = { name: "Core Bot" };
+ /** The product's name wherever a person reads it. OpenMausBot names only the open-source project and its repository. */
+-export const PRODUCT_NAME = "MausBot";
++export const PRODUCT_NAME = "Core Bot";
+ 
+ let current: BrandStatus = { brand: DEFAULT_BRAND, source: "default", file: "" };
+ 

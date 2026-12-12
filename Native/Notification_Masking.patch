@@ -1,0 +1,339 @@
+From d6b48924df0d9c1475cf6513cfa2a328446af493 Mon Sep 17 00:00:00 2001
+From: PurpleIndustriesAI
+ <329276754+PurpleIndustriesAI@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 11:28:27 -0800
+Subject: [PATCH] fix(security): mask saved values in notifications before they
+ are kept or sent
+
+A finished notification carried a preview of the reply with no held secret
+masking: buildNotification set body = summarize(detail), logNotification saved
+it to notification_log, and it was broadcast to every screen and phone. A fixture
+run found the saved Vault value in messages.db there, with and without the
+event path fix.
+
+Notification words are now masked at the points every notification passes:
+* buildNotification, buildSpendNotification and buildNoticeNotification mask the
+  detail for the bot the notification is about before summarize cuts it, so a
+  value the cut would split leaves no part behind, and mask the title as well.
+* logNotification masks title and body before it saves and returns the entry,
+  which is the one broadcast, whichever code built the notification.
+* teamMessages.route masks before either inbox stores the words.
+* The proactive brief and the person inbox mask before they cut their text; the
+  inbox masks every saved value, since its words come from other bots.
+
+redactNotification (server/redact.ts) returns the same object when nothing
+changed. Masking follows each bot's visibility, as the bot's chat text does.
+---
+ server/host/person-inbox.ts       |  6 ++++--
+ server/host/proactive.ts          |  3 ++-
+ server/host/team-messages.test.ts | 29 +++++++++++++++++++++++++++++
+ server/host/team-messages.ts      |  5 ++++-
+ server/message-db.test.ts         | 13 +++++++++++++
+ server/message-db.ts              |  4 +++-
+ server/notify.test.ts             | 30 +++++++++++++++++++++++++++++-
+ server/notify.ts                  | 12 ++++++++----
+ server/redact.ts                  |  8 ++++++++
+ 9 files changed, 100 insertions(+), 10 deletions(-)
+
+diff --git a/server/host/person-inbox.ts b/server/host/person-inbox.ts
+index fe19b92..617b192 100644
+--- a/server/host/person-inbox.ts
++++ b/server/host/person-inbox.ts
+@@ -21,6 +21,7 @@ import { audienceMember, type Audience } from "../audience.ts";
+ import { isRestricted } from "../bot-visibility.ts";
+ import type { CloudTeam } from "../cloud-team.ts";
+ import { peerStatus, peerStatusWords } from "../peer-roster.ts";
++import { redactSecretsInText } from "../redact.ts";
+ import { conversationLanguage, serverLine } from "../server-lines.ts";
+ import type { BotRecord, Message, Store, StoreChange } from "../store.ts";
+ import type { Representative, SharedFacts } from "./representative.ts";
+@@ -285,10 +286,11 @@ export function createPersonInbox(deps: PersonInboxDeps) {
+   }
+   const openAsks = (threadId: string): number => waitingAsks(threadId).length;
+ 
++  /** An inbox holds words from other bots than its own, so its notifications mask every saved value, before the cut. */
+   function notifyItem(item: Item, title: string, kind: Notification["kind"], body: string): void {
+     const bot = store.bot(item.botId);
+     if (!bot || bot.notifications === false) return;
+-    deps.send({ kind, botId: bot.id, botName: bot.name, threadId: item.threadId, title, body: oneLine(body, 200), forPerson: item.person, ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) });
++    deps.send({ kind, botId: bot.id, botName: bot.name, threadId: item.threadId, title, body: oneLine(redactSecretsInText(body), 200), forPerson: item.person, ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) });
+   }
+ 
+   /** The person's shared facts: the notes and the work of their bots the whole team sees, and nothing private. */
+@@ -308,7 +310,7 @@ export function createPersonInbox(deps: PersonInboxDeps) {
+     const origin = delivery.origin;
+     if (!at) {
+       const bot = origin && deps.sees(to, origin.threadId) && !delivery.card ? store.bot(origin.botId) : null;
+-      if (bot && !delivery.quiet) deps.send({ kind: delivery.notify, botId: bot.id, botName: bot.name, threadId: origin!.threadId, title: delivery.title, body: oneLine(delivery.text, 200), forPerson: to, ...(origin!.groupId ? { groupId: origin!.groupId } : {}) });
++      if (bot && !delivery.quiet) deps.send({ kind: delivery.notify, botId: bot.id, botName: bot.name, threadId: origin!.threadId, title: delivery.title, body: oneLine(redactSecretsInText(delivery.text), 200), forPerson: to, ...(origin!.groupId ? { groupId: origin!.groupId } : {}) });
+       return null;
+     }
+     const wire: InboxItem = {
+diff --git a/server/host/proactive.ts b/server/host/proactive.ts
+index 6e28cdb..38ec477 100644
+--- a/server/host/proactive.ts
++++ b/server/host/proactive.ts
+@@ -21,6 +21,7 @@ import { createReadAndDraft, readAppOf, wrongAccountCall, type ReadAndDraftDeps
+ import type { ConnectorCall } from "../../shared/outbound.ts";
+ import { heldRoutineOf, routineWhereOf } from "../routine-list.ts";
+ import type { Routine, RoutineChecks, RoutineManager, RoutineRun } from "../routines.ts";
++import { redactSecretsInText } from "../redact.ts";
+ import type { BotRecord, Store } from "../store.ts";
+ import type { ModelSelection } from "../../shared/wire.ts";
+ import { deciderEnabled, type Decider } from "../decider/index.ts";
+@@ -338,7 +339,7 @@ export function createProactive(deps: ProactiveDeps) {
+ 
+ function briefNotification(bot: BotRecord, threadId: string, detail: string): Notification | null {
+   if (bot.notifications === false) return null;
+-  return { kind: "brief", botId: bot.id, botName: bot.name, threadId, title: bot.name, body: detail.slice(0, 200), ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) };
++  return { kind: "brief", botId: bot.id, botName: bot.name, threadId, title: bot.name, body: redactSecretsInText(detail, bot.id).slice(0, 200), ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) };
+ }
+ 
+ export type Proactive = ReturnType<typeof createProactive>;
+diff --git a/server/host/team-messages.test.ts b/server/host/team-messages.test.ts
+index 729c49a..95bd40c 100644
+--- a/server/host/team-messages.test.ts
++++ b/server/host/team-messages.test.ts
+@@ -5,6 +5,7 @@ import { ADA, CARL, key, BEN, CLEO, session, teamInbox } from "../testing/team-i
+ import { ASSISTANT_HOURLY } from "./person-inbox.ts";
+ import { botsElsewhere } from "./message-person-bots.ts";
+ import { MESSAGE_PERSON_HOURLY } from "./team-messages.ts";
++import { addHeldSecretScrubber, HELD_SECRET_MASK } from "../../shared/redact.ts";
+ 
+ const fixtures: Array<ReturnType<typeof teamInbox>> = [];
+ const fixture = (options: Parameters<typeof teamInbox>[0] = {}) => { const made = teamInbox(options); fixtures.push(made); return made; };
+@@ -65,6 +66,34 @@ describe("message_person", () => {
+     expect(f.notified).toEqual([]);
+   });
+ 
++  it("masks a saved value in a notification before it reaches an inbox", () => {
++    const value = "fake-held-inbox-6630-xxxxxxxx";
++    const remove = addHeldSecretScrubber((text, botId) => (botId === "scout" ? text.replaceAll(value, HELD_SECRET_MASK) : text));
++    try {
++      const f = fixture();
++      const routed = f.team.route({ kind: "done", botId: "scout", botName: "Scout", threadId: "ben-private", title: "Scout finished", body: `Token ${value} rotated.` }, { routine: true });
++      const lines = JSON.stringify(f.lines(f.inboxOf(BEN).threadId));
++      expect(lines).toContain(`Token ${HELD_SECRET_MASK} rotated.`);
++      expect(lines).not.toContain(value);
++      expect(JSON.stringify(routed)).not.toContain(value);
++    } finally {
++      remove();
++    }
++  });
++
++  it("masks a value saved for the sending bot in the inbox notification, even where the preview is cut", () => {
++    const value = "fake-held-passed-7741-xxxxxxxx";
++    const remove = addHeldSecretScrubber((text, botId) => (!botId || botId === "scout" ? text.replaceAll(value, HELD_SECRET_MASK) : text));
++    try {
++      const f = fixture();
++      f.team.pass("scout", "cleo-private", "Ben", `${"word ".repeat(37)}${value} for the launch.`);
++      expect(f.notified).toHaveLength(1);
++      expect(JSON.stringify(f.notified)).not.toContain(value.slice(0, 10));
++    } finally {
++      remove();
++    }
++  });
++
+   it("takes a 👍 on a line of the inbox as the answer: back to the bot that asked, which carries on, and the line is answered", async () => {
+     const f = fixture();
+     f.team.pass("scout", "cleo-private", "Ben", "Can you review the deck?");
+diff --git a/server/host/team-messages.ts b/server/host/team-messages.ts
+index b6b1ebe..c6e5ddc 100644
+--- a/server/host/team-messages.ts
++++ b/server/host/team-messages.ts
+@@ -23,6 +23,7 @@ import { audienceMember, type Audience } from "../audience.ts";
+ import type { CloudTeam, TeamRole } from "../cloud-team.ts";
+ import type { json as sendJson } from "../harness/http.ts";
+ import { personKey } from "../person-key.ts";
++import { redactNotification } from "../redact.ts";
+ import type { RequestAuth } from "../request-auth.ts";
+ import { PASS } from "../routes/table.ts";
+ import type { PresenceAnswer } from "./brief.ts";
+@@ -577,7 +578,9 @@ export function createTeamMessages(deps: TeamMessagesDeps) {
+     },
+     /** A notification about to go out: an ask, a failure or a routine's report routed to a person reaches their inbox. */
+     route(notification: Notification, how: { routine?: boolean; summary?: boolean } = {}): Notification | null {
+-      return !team && deps.place ? deps.place.route(notification, how) : inbox.route(notification, how);
++      // An inbox keeps the words it is given, so they are masked before either inbox sees them.
++      const safe = redactNotification(notification);
++      return !team && deps.place ? deps.place.route(safe, how) : inbox.route(safe, how);
+     },
+     stop(): void {
+       unsubscribe();
+diff --git a/server/message-db.test.ts b/server/message-db.test.ts
+index e349472..ec6c7d7 100644
+--- a/server/message-db.test.ts
++++ b/server/message-db.test.ts
+@@ -40,6 +40,7 @@ import { closeMessageDb,
+   threadsWithCardsSince,
+   updateMessage, describeMissingFts5 } from "./message-db.ts";
+ import type { NotificationLogEntry } from "../shared/notification.ts";
++import { addHeldSecretScrubber, HELD_SECRET_MASK } from "../shared/redact.ts";
+ import { withPeerProvenance } from "./peer-provenance.ts";
+ import { Store, type Message } from "./store.ts";
+ import type { ModelSelection } from "./contracts.ts";
+@@ -693,6 +694,18 @@ describe("notification_log", () => {
+     expect(rows.find((r) => r.id === "n2")?.groupId).toBe("room-1");
+   });
+ 
++  it("masks a saved value in a notification it keeps and hands back, however the notification was built", () => {
++    const value = "fake-held-feed-5521-xxxxxxxx";
++    const remove = addHeldSecretScrubber((text, botId) => (botId === "bot-1" ? text.replaceAll(value, HELD_SECRET_MASK) : text));
++    try {
++      const logged = logNotification({ kind: "brief", botId: "bot-1", botName: "Scout", threadId: "thread-1", title: `About ${value}`, body: `Found ${value} in the log` });
++      expect(logged).toMatchObject({ title: `About ${HELD_SECRET_MASK}`, body: `Found ${HELD_SECRET_MASK} in the log` });
++      expect(JSON.stringify(recentNotificationLog())).not.toContain(value);
++    } finally {
++      remove();
++    }
++  });
++
+   it("stamps a notification once and returns the stored entry", () => {
+     const logged = logNotification({ kind: "question", botId: "bot-1", botName: "Scout", threadId: "thread-1", title: "Scout asks", body: "Which?" });
+     expect(logged).toMatchObject({ kind: "question", read: false });
+diff --git a/server/message-db.ts b/server/message-db.ts
+index 093a029..2b7d739 100644
+--- a/server/message-db.ts
++++ b/server/message-db.ts
+@@ -16,6 +16,7 @@ import { attentionSelect } from "./message-db-attention.ts";
+ import { MessageSearchWorker } from "./message-search-worker.ts"; import { messageWritten } from "./message-writes.ts";
+ import { searchMessagesInDatabase, type SearchHit } from "./message-search-query.ts";
+ import type { Notification, NotificationLogEntry } from "../shared/notification.ts";
++import { redactNotification } from "./redact.ts";
+ export type { SearchHit } from "./message-search-query.ts";
+ export { workingGoalRunMessages } from "./message-db-goals.ts";
+ 
+@@ -310,7 +311,8 @@ export function insertNotificationLog(entry: NotificationLogEntry): void {
+ 
+ /** A failed write is logged and the entry still returned, so the live frame is never lost to a full disk. */
+ export function logNotification(notification: Notification): NotificationLogEntry {
+-  const entry: NotificationLogEntry = { ...notification, id: randomUUID(), at: Date.now(), read: false };
++  // Every notification broadcast to screens and phones is the entry returned here, whichever code built it.
++  const entry: NotificationLogEntry = { ...redactNotification(notification), id: randomUUID(), at: Date.now(), read: false };
+   try {
+     insertNotificationLog(entry);
+   } catch (error) {
+diff --git a/server/notify.test.ts b/server/notify.test.ts
+index 1472fb8..47c444f 100644
+--- a/server/notify.test.ts
++++ b/server/notify.test.ts
+@@ -1,6 +1,7 @@
+ import { afterEach, describe, expect, it } from "vitest";
+ 
+-import { buildNotification, buildSpendNotification, summarize, unaskedBotThread } from "./notify.ts";
++import { addHeldSecretScrubber, HELD_SECRET_MASK } from "../shared/redact.ts";
++import { buildNoticeNotification, buildNotification, buildSpendNotification, summarize, unaskedBotThread } from "./notify.ts";
+ import { conversationLanguage, setConversationLanguage } from "./server-lines.ts";
+ import "./server-line-packs.ts";
+ 
+@@ -97,6 +98,33 @@ describe("buildNotification", () => {
+   });
+ });
+ 
++describe("a saved value in a notification", () => {
++  const VALUE = "fake-held-banner-4417-xxxxxxxx";
++  const held = () => addHeldSecretScrubber((text, botId) => (botId === "bot-1" ? text.replaceAll(VALUE, HELD_SECRET_MASK) : text));
++
++  it("is masked for the bot the notification is about, whichever builder made it", () => {
++    const remove = held();
++    try {
++      expect(buildNotification("done", bot, "thread-1", `The token is ${VALUE}.`)?.body).toBe(`The token is ${HELD_SECRET_MASK}.`);
++      expect(buildNotification("question", bot, "thread-1", `Use ${VALUE}?`)?.body).toBe(`Use ${HELD_SECRET_MASK}?`);
++      expect(buildNoticeNotification(bot, "thread-1", `${VALUE} was rotated`).body).toBe(`${HELD_SECRET_MASK} was rotated`);
++      expect(buildSpendNotification(bot, "thread-1", { title: "Spend", body: `key ${VALUE}` }).body).toBe(`key ${HELD_SECRET_MASK}`);
++    } finally {
++      remove();
++    }
++  });
++
++  it("leaves no part of it where the preview is cut", () => {
++    const remove = held();
++    try {
++      const body = buildNotification("done", bot, "thread-1", `${"word ".repeat(25)}${VALUE} and more after it`)?.body ?? "";
++      expect(body).not.toContain(VALUE.slice(0, 10));
++    } finally {
++      remove();
++    }
++  });
++});
++
+ describe("sign-in requests", () => {
+   it("names the room in the title and carries its id for grouping", () => {
+     expect(buildNotification("sign-in", bot, "room-thread", "the dashboard is behind a login", {
+diff --git a/server/notify.ts b/server/notify.ts
+index 72a9d26..90f8836 100644
+--- a/server/notify.ts
++++ b/server/notify.ts
+@@ -1,6 +1,7 @@
+ import type { Notification, NotifyKind } from "../shared/notification.ts";
+ import { personMentionExcerpt } from "../shared/person-mention.ts";
+ import { plainPreviewText } from "../shared/plain-preview.ts";
++import { redactNotification, redactSecretsInText } from "./redact.ts";
+ import { conversationLanguage, serverLine, type ServerLineKey } from "./server-lines.ts";
+ 
+ export type { Notification, NotifyKind } from "../shared/notification.ts";
+@@ -16,6 +17,9 @@ export function summarize(text: string, max = 140): string {
+   return `${line.slice(0, boundary).trimEnd()}…`;
+ }
+ 
++/** Masked before the cut, so a saved value the cut would split leaves no part behind. */
++const preview = (text: string, botId: string, max?: number): string => summarize(redactSecretsInText(text, botId), max);
++
+ export interface NotifyBot {
+   id: string;
+   name: string;
+@@ -28,12 +32,12 @@ export function buildSpendNotification(
+   threadId: string,
+   text: { title: string; body: string },
+ ): Notification {
+-  return { kind: "spend", botId: bot.id, botName: bot.name, threadId, title: text.title, body: summarize(text.body, 200) };
++  return redactNotification({ kind: "spend", botId: bot.id, botName: bot.name, threadId, title: text.title, body: preview(text.body, bot.id, 200) });
+ }
+ 
+ /** Something OpenMausBot did on its own about `bot` that the person hears once, in one plain line. */
+ export function buildNoticeNotification(bot: Pick<NotifyBot, "id" | "name">, threadId: string, text: string): Notification {
+-  return { kind: "notice", botId: bot.id, botName: bot.name, threadId, title: bot.name, body: summarize(text, 240) };
++  return redactNotification({ kind: "notice", botId: bot.id, botName: bot.name, threadId, title: bot.name, body: preview(text, bot.id, 240) });
+ }
+ 
+ 
+@@ -58,7 +62,7 @@ export function buildNotification(
+ ): Notification | null {
+   if (bot.notifications === false) return null;
+ 
+-  const body = summarize(detail);
++  const body = preview(detail, bot.id);
+   const language = conversationLanguage(threadId);
+   const who = extra?.group ? serverLine(language, "server.notify.inRoom", { bot: bot.name, room: extra.group.name }) : bot.name;
+   const title = kind === "secret" ? serverLine(language, "server.notify.secret", { who, label: extra?.label ?? "" })
+@@ -74,7 +78,7 @@ export function buildNotification(
+   if (extra?.avatarUrl) notification.avatarUrl = extra.avatarUrl;
+   if (extra?.group) notification.groupId = extra.group.id;
+   if (extra?.routine && kind === "done") notification.routine = true;
+-  return notification;
++  return redactNotification(notification);
+ }
+ 
+ export function unaskedBotThread(
+diff --git a/server/redact.ts b/server/redact.ts
+index a4244ff..c5017dc 100644
+--- a/server/redact.ts
++++ b/server/redact.ts
+@@ -13,6 +13,14 @@ import { mask, redactSecretsInText } from "../shared/redact.ts";
+ 
+ export { addHeldSecretScrubber, HELD_SECRET_MASK, mask, redactParams, redactSecretsInText, scrubHeldSecrets, setHeldSecretMates } from "../shared/redact.ts";
+ 
++/** Security: a notification is kept in the feed and inboxes and sent to every screen and phone, so its words are masked
++ * for the bot it is about, as that bot's chat text is. */
++export function redactNotification<T extends { botId: string; title: string; body: string }>(notification: T): T {
++  const title = redactSecretsInText(notification.title, notification.botId);
++  const body = redactSecretsInText(notification.body, notification.botId);
++  return title === notification.title && body === notification.body ? notification : { ...notification, title, body };
++}
++
+ export function redactSecrets(input: unknown, depth = 0): unknown {
+   if (typeof input === "string") return redactSecretsInText(input);
+   if (depth > 12 || input === null || typeof input !== "object") return input;
+-- 
+2.56.0.windows.3
+

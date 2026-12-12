@@ -1,0 +1,70 @@
+diff --git a/server/drivers/openai-compat.ts b/server/drivers/openai-compat.ts
+index cea53e5..fd1f2e5 100644
+--- a/server/drivers/openai-compat.ts
++++ b/server/drivers/openai-compat.ts
+@@ -144,6 +144,10 @@ export function advertisedContextWindow(row: Record<string, unknown>): number |
+   const limits = ["context_length", "context_window", "max_model_len", "max_context_length", "contextWindow"].map((key) => positiveTokens(row[key]));
+   const provider = row.top_provider;
+   if (provider && typeof provider === "object") limits.push(positiveTokens((provider as Record<string, unknown>).context_length));
++  const meta = row.meta;
++  if (row.owned_by === "basalt" && meta && typeof meta === "object") {
++    limits.push(positiveTokens((meta as Record<string, unknown>).n_ctx));
++  }
+   const valid = limits.filter((value): value is number => value !== undefined);
+   return valid.length ? Math.min(...valid) : undefined;
+ }
+diff --git a/server/drivers/openai-context-window.test.ts b/server/drivers/openai-context-window.test.ts
+index b4eb49a..016c1eb 100644
+--- a/server/drivers/openai-context-window.test.ts
++++ b/server/drivers/openai-context-window.test.ts
+@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
+ import { OpenAICompatDriver, advertisedContextWindow } from "./openai-compat.ts";
+ import { recordEvents } from "../testing/events.ts";
+ import { compactBudget, contextWindowFor } from "../context-budget.ts";
++import { estimateTokens, replyRoom } from "./chat-context-room.ts";
++import type { OpenAIChatMessage } from "./openai-chat.ts";
+
+ const KEY = "fixture-key";
+ const MODEL = "local-qwen";
+@@ -42,6 +44,41 @@ it("carries discovered capacity into compaction and reported turn usage", async
+   } finally { recorder.stop(); await inst.dispose(); }
+ });
+
++it("fits Basalt replay into the served context before the first completion", async () => {
++  const model = "qwen4-35b-a3b", window = 32768;
++  const sent: OpenAIChatMessage[][] = [];
++  vi.stubGlobal("fetch", vi.fn(async (input, init) => {
++    const url = new URL(String(input));
++    if (url.pathname === "/v1/models") {
++      return Response.json({ data: [{ id: model, owned_by: "basalt", meta: { n_ctx: window, n_ctx_train: 262144 } }] });
++    }
++    if (url.pathname !== "/v1/chat/completions") return new Response(null, { status: 404 });
++    const { messages } = JSON.parse(String(init?.body)) as { messages: OpenAIChatMessage[] };
++    sent.push(messages);
++    return new Response('data: {"choices":[{"delta":{"content":"OK"}}],"usage":{"prompt_tokens":12000,"completion_tokens":2}}\n\ndata: [DONE]\n\n');
++  }));
++  const inst = await OpenAICompatDriver.create({ instanceId: "basalt", displayName: "Basalt fixture", enabled: true,
++    config: { url: "http://127.0.0.1:48767/v1", apiKeyEnv: "TEST_KEY", model, tools: false }, environment: { TEST_KEY: KEY } });
++  const recorder = recordEvents(inst.adapter);
++  const transcript = Array.from({ length: 12 }, (_, i) =>
++    ({ role: i % 2 ? "assistant" as const : "user" as const, text: "test ".repeat(4000) }));
++  try {
++    await inst.refreshModels!();
++    await inst.adapter.sendTurn({ threadId: "basalt-window", text: "Keep the latest instruction.", model, transcript });
++    await recorder.until(event => event.type === "turn.completed");
++    expect(sent).toHaveLength(1);
++    expect(sent[0].at(-1)).toMatchObject({ role: "user", content: "Keep the latest instruction." });
++    expect(estimateTokens(sent[0]) + replyRoom(window)).toBeLessThanOrEqual(window);
++    expect(recorder.events.find(event => event.type === "thread.token-usage.updated")).toMatchObject({ contextWindow: window });
++  } finally { recorder.stop(); await inst.dispose(); }
++});
++
++it("respects Basalt's serving limit without trusting unrelated or malformed metadata", () => {
++  expect(advertisedContextWindow({ owned_by: "basalt", context_length: 262144, meta: { n_ctx: 32768 } })).toBe(32768);
++  expect(advertisedContextWindow({ owned_by: "other", meta: { n_ctx: 32768 } })).toBeUndefined();
++  expect(advertisedContextWindow({ owned_by: "basalt", meta: { n_ctx: "32768", n_ctx_train: 262144 } })).toBeUndefined();
++});
++
+ it("uses llama.cpp's slot size rather than its training window, without autoload", async () => {
+   const calls: URL[] = [];
+   vi.stubGlobal("fetch", vi.fn(async input => {

@@ -1,0 +1,86 @@
+diff --git a/server/browser-evidence.test.ts b/server/browser-evidence.test.ts
+index 247c224..9d7c909 100644
+--- a/server/browser-evidence.test.ts
++++ b/server/browser-evidence.test.ts
+@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { PassThrough } from "node:stream";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+-import { Parser } from "tar";
++import { entries } from "tar";
+ 
+ import { BrowserEvidence, EVIDENCE_LIMITS, imageFileName, type StepRecord } from "./browser-evidence.ts";
+ 
+@@ -207,16 +207,8 @@ describe("the browser step store", () => {
+     await evidence.exportTar("thread-1", out);
+     out.end();
+     const files = new Map<string, Buffer>();
+-    await new Promise<void>((resolve, reject) => {
+-      const parser = new Parser({ onReadEntry: (entry) => {
+-        const parts: Buffer[] = [];
+-        entry.on("data", (data: Buffer) => parts.push(data));
+-        entry.on("end", () => files.set(entry.path, Buffer.concat(parts)));
+-      } });
+-      parser.on("end", resolve);
+-      parser.on("error", reject);
+-      parser.end(Buffer.concat(chunks));
+-    });
++    // tar 8 reads entries with an async iterator; each entry body is read with bytes().
++    for await (const entry of entries(Buffer.concat(chunks))) files.set(entry.path, Buffer.from(await entry.bytes()));
+     expect([...files.keys()].sort()).toEqual([`${GEN}/${one.image}`, `${GEN2}/${two.image}`, "index.json"].sort());
+     expect(files.get(`${GEN}/${one.image}`)!.toString()).toBe("first page");
+     const index = JSON.parse(files.get("index.json")!.toString());
+diff --git a/server/workspace-backup-databases.test.ts b/server/workspace-backup-databases.test.ts
+index 7f244f6..4d1ffff 100644
+--- a/server/workspace-backup-databases.test.ts
++++ b/server/workspace-backup-databases.test.ts
+@@ -268,7 +268,7 @@ function legacyBackup(source: string, out: string): string {
+   }));
+   const tar = createRequire(import.meta.url)("tar") as typeof import("tar");
+   const plain = join(out, "legacy.tar");
+-  tar.c({ cwd: stage, portable: true, strict: true, sync: true, file: plain }, ["manifest.json", "data"]);
++  tar.createSync({ cwd: stage, portable: true, strict: true, file: plain }, ["manifest.json", "data"]);
+   const salt = randomBytes(16), iv = randomBytes(12);
+   const header = Buffer.concat([Buffer.from("OMB-WORKSPACE-1\n"), salt, iv]);
+   const cipher = createCipheriv("aes-256-gcm", scryptSync(PASSWORD, salt, 32, { N: 131_072, r: 8, p: 1, maxmem: 256 * 1024 ** 2 }), iv);
+diff --git a/server/workspace-backup.ts b/server/workspace-backup.ts
+index 4ef5474..55f84a2 100644
+--- a/server/workspace-backup.ts
++++ b/server/workspace-backup.ts
+@@ -9,6 +9,8 @@ import { join, parse, posix, resolve, win32 } from "node:path";
+ import { homedir } from "node:os";
+ import { DatabaseSync } from "node:sqlite";
+ import { pipeline } from "node:stream/promises";
++import { Readable } from "node:stream";
++import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+ import { Worker } from "node:worker_threads";
+ import { writeFileAtomic } from "./atomic.ts";
+ import { userErrorFields, userErrorThrown } from "./user-errors.ts";
+@@ -460,7 +462,8 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
+     cipher.setAAD(header);
+     writeFileSync(path, header, { mode: 0o600, flag: "wx" });
+     const tar = await import("tar");
+-    await pipeline(tar.c({ cwd: snapshot, portable: true, strict: true }, ["manifest.json", "data"]), cipher, createWriteStream(path, { flags: "a", mode: 0o600 }));
++    // tar 8 returns a web stream when no file is given.
++    await pipeline(Readable.fromWeb(tar.c({ cwd: snapshot, portable: true, strict: true }, ["manifest.json", "data"]) as NodeWebReadableStream<Uint8Array>), cipher, createWriteStream(path, { flags: "a", mode: 0o600 }));
+     const fd = openSync(path, "a");
+     try { writeSync(fd, cipher.getAuthTag()); fsyncSync(fd); } finally { closeSync(fd); }
+     rmSync(snapshot, { recursive: true, force: true });
+@@ -553,7 +556,7 @@ async function inspectTar(path: string): Promise<Map<string, { type: string; siz
+   let bytes = 0;
+   let problem = "";
+   const tar = await import("tar");
+-  await tar.t({ file: path, strict: true, brotli: false, zstd: false, onReadEntry(entry) {
++  await tar.t({ file: path, strict: true, maxDecompressionRatio: 1, onReadEntry(entry) {
+     const name = entry.type === "Directory" ? entry.path.replace(/\/$/, "") : entry.path;
+     const expectedRoot = name === "manifest.json" || name === "data" || name.startsWith("data/");
+     // ReadEntry normalizes backslashes on Windows; the raw header is checked too.
+@@ -631,7 +634,7 @@ export async function stageWorkspaceBackup(dataDir: string, archivePath: string,
+     const staged = join(job.directory, "staged");
+     folder(staged);
+     const tar = await import("tar");
+-    await tar.x({ file: plaintext, cwd: staged, strict: true, preservePaths: false, umask: 0o077, noChmod: true, brotli: false, zstd: false });
++    await tar.x({ file: plaintext, cwd: staged, strict: true, preservePaths: false, umask: 0o077, noChmod: true, maxDecompressionRatio: 1 });
+     const manifest = validateStaged(staged, expected);
+     const versions = [manifest.summary.appVersion, options.currentAppVersion ?? ""].map((version) => /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version)?.slice(1).map(Number));
+     if (versions[0] && versions[1]) {

@@ -1,0 +1,533 @@
+Core Bot engine listing and Basalt icon, against OpenMausBot 551b3a8.
+Commits 9eae1e3 (list every connected engine in the model menu, basalt preset)
+and 10ee02f (keep a letter mark inside its box in the pills).
+
+diff --git a/shared/provider-icon.ts b/shared/provider-icon.ts
+index 7d3c22c..f63cbd4 100644
+--- a/shared/provider-icon.ts
++++ b/shared/provider-icon.ts
+@@ -1,6 +1,6 @@
+ export const PROVIDER_ICON_PRESETS = [
+   "openai", "anthropic", "google", "azure", "aws", "xai", "deepseek",
+-  "meta", "mistral", "qwen", "moonshot", "cohere", "openrouter", "ollama", "zai",
++  "meta", "mistral", "qwen", "moonshot", "cohere", "openrouter", "ollama", "zai", "basalt",
+ ] as const;
+ 
+ export type ProviderIconPreset = typeof PROVIDER_ICON_PRESETS[number];
+@@ -29,6 +29,7 @@ export const PROVIDER_ICON_LABELS: Record<ProviderIconPreset, string> = {
+   openrouter: "OpenRouter",
+   ollama: "Ollama",
+   zai: "GLM (Z.ai)",
++  basalt: "Basalt",
+ };
+ 
+ const MODEL_PROVIDER_PRESETS: Readonly<Record<string, ProviderIconPreset>> = {
+@@ -36,7 +37,7 @@ const MODEL_PROVIDER_PRESETS: Readonly<Record<string, ProviderIconPreset>> = {
+   azure: "azure", "azure-openai": "azure", aws: "aws", amazon: "aws", bedrock: "aws", "amazon-bedrock": "aws",
+   xai: "xai", "x-ai": "xai", deepseek: "deepseek", meta: "meta", "meta-llama": "meta", mistral: "mistral", mistralai: "mistral",
+   qwen: "qwen", alibaba: "qwen", moonshot: "moonshot", moonshotai: "moonshot", cohere: "cohere", openrouter: "openrouter", ollama: "ollama",
+-  zai: "zai", "z-ai": "zai", zhipu: "zai", zhipuai: "zai",
++  zai: "zai", "z-ai": "zai", zhipu: "zai", zhipuai: "zai", basalt: "basalt",
+ };
+ 
+ /** The preset mark for a model catalog's upstream provider id ("google", "x-ai", "amazon-bedrock"), or null when none fits. */
+diff --git a/src/components/EngineUsage.tsx b/src/components/EngineUsage.tsx
+index 8a1ce8e..758aef3 100644
+--- a/src/components/EngineUsage.tsx
++++ b/src/components/EngineUsage.tsx
+@@ -12,10 +12,12 @@ import {
+   type EngineLimit, type UsageTone,
+ } from "@/lib/limit-resets";
+ import type { Routine } from "@/lib/routines";
+-import { api, type InstanceInfo, type Message } from "@/state/store";
++import { api, type Message } from "@/state/store";
+ import { failedTurnNotice } from "@/lib/failed-turn";
+ import { codexUsageLimitReached } from "../../shared/codex-usage-limit";
++import { isUnreadUsage, showsUsagePills, showsUsageStrip, usageStripEntries, type UnreadUsage, type UsageStripEntry } from "@/lib/usage-engines";
+ import { openBotSettings } from "./bot-panel/panel-link";
++import { InstanceProviderMark } from "./ProviderIcons";
+ import { threadUpdatedLabel } from "./SidebarThreadRow";
+ 
+ /** The stopped turn's "Continue at 3:40 PM when your limit resets": one click sets up a one-time automation in this
+@@ -128,37 +130,21 @@ export function UsageRing({ limit, className }: { limit: EngineLimit; className?
+ /** Accounts whose provider gives this app no remaining usage: each one's own usage page shows it. ChatGPT keeps the plan's
+  * usage across every app signed in with it on its Usage page; Cursor's dashboard shows a Grok Build account's. MausBot never
+  * reads the Grok CLI's own sign-in, so Grok (SuperGrok) has no usage here and no page to point to. */
+-const USAGE_ELSEWHERE: Record<"chatgpt" | "grokBuild" | "superGrok", { why: LocaleKey; url?: string; link?: LocaleKey }> = {
++const USAGE_ELSEWHERE: Record<UnreadUsage["usageElsewhere"], { why: LocaleKey; url?: string; link?: LocaleKey }> = {
+   chatgpt: { url: "https://chatgpt.com/#settings/Usage", why: "limits.chatGptPlanUnavailable", link: "limits.chatGptPlanUsageLink" },
+   grokBuild: { url: "https://cursor.com/dashboard", why: "limits.grokBuildUnavailable", link: "limits.grokBuildUsageLink" },
+   superGrok: { why: "limits.superGrokUnavailable" },
++  // Antigravity while its Gemini windows are unread, Kimi, a custom ACP engine like Basalt: connected, with no usage to read.
++  none: { why: "limits.noUsageReported" },
+ };
+-type UnavailableUsage = EngineLimit & { usageUnavailable: true; usageElsewhere: keyof typeof USAGE_ELSEWHERE };
+-const isUnavailableUsage = (limit: EngineLimit): limit is UnavailableUsage => "usageUnavailable" in limit && limit.usageUnavailable === true;
+-
+-/** Direct ChatGPT OAuth has no supported quota endpoint, and MausBot does not read Grok Build's. Show the signed-in
+- * account, never another account's numbers. */
+-function unavailableUsage(instances: readonly InstanceInfo[], limits: readonly EngineLimit[]): UnavailableUsage[] {
+-  const listed = new Set(limits.map((limit) => limit.engine));
+-  return instances.flatMap((instance) => {
+-    if (instance.snapshot.state !== "available" || instance.snapshot.authenticated !== true || listed.has(instance.instanceId)) return [];
+-    const elsewhere = instance.driverKind === "codex" && instance.snapshot.chatgptPlan === true ? "chatgpt" as const
+-      : instance.driverKind === "grokBuild" ? "grokBuild" as const
+-      : instance.driverKind === "grokAgent" ? "superGrok" as const : null;
+-    return elsewhere ? [{
+-      engine: instance.instanceId, name: instance.displayName, driver: elsewhere === "chatgpt" ? "codex" as const : elsewhere === "superGrok" ? "grok" as const : "grokBuild" as const, window: null, usedPercent: null, resetsAt: null,
+-      blocked: false, windows: [], usageUnavailable: true as const, usageElsewhere: elsewhere,
+-    }] : [];
+-  });
+-}
+ 
+ /** When the usage was last read, each window's share left with its reset and a track filled by use; at the limit, how it
+  * clears and a fresh check. */
+-export function UsageRows({ limit }: { limit: EngineLimit }) {
++export function UsageRows({ limit }: { limit: UsageStripEntry }) {
+   const [checking, setChecking] = useState(false);
+   const dispatch = useStoreDispatch();
+   const now = Date.now();
+-  const unavailable = isUnavailableUsage(limit);
++  const unavailable = isUnreadUsage(limit);
+   const checkedAt = unavailable ? 0 : limit.checkedAt ?? limitsCheckedAt();
+   return (
+     <div data-usage-rows className="flex flex-col gap-2.5">
+@@ -168,7 +154,7 @@ export function UsageRows({ limit }: { limit: EngineLimit }) {
+       </div>
+       {unavailable ? (
+         <p data-usage-unavailable-reason className="text-[12px] leading-4 text-ink-tertiary">
+-          {t(USAGE_ELSEWHERE[limit.usageElsewhere].why)}
++          {t(USAGE_ELSEWHERE[limit.usageElsewhere].why, { engine: limit.name })}
+           {USAGE_ELSEWHERE[limit.usageElsewhere].url && USAGE_ELSEWHERE[limit.usageElsewhere].link && <>{" "}
+             <a href={USAGE_ELSEWHERE[limit.usageElsewhere].url} target="_blank" rel="noreferrer" data-usage-external className="font-medium text-ink underline underline-offset-2 hover:text-ink-secondary">
+               {t(USAGE_ELSEWHERE[limit.usageElsewhere].link!)}
+@@ -219,33 +205,23 @@ export function UsageRows({ limit }: { limit: EngineLimit }) {
+   );
+ }
+ 
+-/** One AI's rows, the bot's own to begin with. When another connected AI reports usage too, a ring for each sits above
+- * the rows, and pressing a ring shows that AI's rows. */
++/** One AI's rows, the bot's own to begin with. When another connected AI is listed too, a pill for each sits above the
++ * rows, and pressing a pill shows that AI's rows. An AI that reports usage gets a ring for what is left; an account
++ * whose usage is on its own page gets a dashed circle; any other connected AI (Antigravity, Kimi, Basalt) gets its own
++ * mark, and its rows say it reports no usage. */
+ function UsageOverview({ engine }: { engine: string | undefined }) {
+   const instances = useStoreSelector((state) => state.instances);
+-  const reported = useEngineLimits().filter(reportsUsage);
+-  const unavailable = unavailableUsage(instances, reported);
+-  const limits: EngineLimit[] = [...reported, ...unavailable];
++  const entries = usageStripEntries(instances, useEngineLimits());
+   const [picked, setPicked] = useState<string>();
+-  const shown = limits.find((limit) => limit.engine === picked) ?? limits.find((limit) => limit.engine === engine);
++  const shown = entries.find((entry) => entry.engine === picked) ?? entries.find((entry) => entry.engine === engine);
+   const now = Date.now();
+   return (
+     <div className="flex flex-col gap-2.5">
+-      {(limits.some((limit) => limit.engine !== engine) || unavailable.length > 0) && (
++      {showsUsagePills(entries, engine) && (
+         <div data-usage-rings role="group" aria-label={t("limits.title")} className="-mx-1.5 flex flex-wrap gap-1">
+-          {limits.map((limit) => {
+-            const unreadable = isUnavailableUsage(limit);
+-            const line = unreadable ? `${limit.name}: ${t("limits.unavailable")}` : limitLine(limit, now, ", ");
+-            return (
+-              <button key={limit.engine} type="button" data-usage-engine={limit.engine} data-usage-unavailable={unreadable ? "" : undefined}
+-                aria-pressed={limit === shown} aria-label={line} title={unreadable ? line : limitLine(limit, now)} onClick={() => setPicked(limit.engine)}
+-                className={cn("flex h-6 min-w-0 items-center gap-1.5 rounded-full px-1.5 text-[12px] leading-4",
+-                  limit === shown ? "bg-ink/[0.08] font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}>
+-                {unreadable ? <CircleDashed data-usage-unavailable className="size-3.5 shrink-0 text-ink-tertiary" /> : <UsageRing limit={limit} />}
+-                <span className="max-w-28 truncate">{limit.name}</span>
+-              </button>
+-            );
+-          })}
++          {entries.map((entry) => (
++            <UsagePill key={entry.engine} entry={entry} pressed={entry === shown} now={now} onPick={() => setPicked(entry.engine)} />
++          ))}
+         </div>
+       )}
+       {shown && <UsageRows limit={shown} />}
+@@ -253,6 +229,32 @@ function UsageOverview({ engine }: { engine: string | undefined }) {
+   );
+ }
+ 
++function UsagePill({ entry, pressed, now, onPick }: { entry: UsageStripEntry; pressed: boolean; now: number; onPick: () => void }) {
++  const unread = isUnreadUsage(entry);
++  const quiet = unread && entry.usageElsewhere === "none";
++  const line = !unread ? limitLine(entry, now, ", ") : `${entry.name}: ${t(quiet ? "limits.notReported" : "limits.unavailable")}`;
++  return (
++    <button type="button" data-usage-engine={entry.engine} data-usage-unavailable={unread && !quiet ? "" : undefined} data-usage-none={quiet ? "" : undefined}
++      aria-pressed={pressed} aria-label={line} title={unread ? line : limitLine(entry, now)} onClick={onPick}
++      className={cn("flex h-6 min-w-0 items-center gap-1.5 rounded-full px-1.5 text-[12px] leading-4",
++        pressed ? "bg-ink/[0.08] font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}>
++      <UsagePillMark entry={entry} />
++      <span className="max-w-28 truncate">{entry.name}</span>
++    </button>
++  );
++}
++
++function UsagePillMark({ entry }: { entry: UsageStripEntry }) {
++  if (!isUnreadUsage(entry)) return <UsageRing limit={entry} />;
++  if (entry.usageElsewhere !== "none") return <CircleDashed data-usage-unavailable className="size-3.5 shrink-0 text-ink-tertiary" />;
++  // A fixed box: a letter mark (an endpoint without a brand mark) fills its holder and would take the whole pill.
++  return (
++    <span data-usage-mark className="flex size-3.5 shrink-0 items-center justify-center">
++      <InstanceProviderMark instance={entry.instance} size={14} />
++    </span>
++  );
++}
++
+ const HOVER_OPEN_MS = 250;
+ const HOVER_CLOSE_MS = 150;
+ const CARD_WIDTH = 272;
+@@ -313,11 +315,11 @@ export function UsageBars({ engine, compact = false, hover = true, className }:
+ /** Widens the narrow header's square model button to fit the bars while they warn. */
+ export const USAGE_WARN_WIDENS = "@max-4xl/chathead:has-[[data-usage-warn]]:w-auto @max-4xl/chathead:has-[[data-usage-warn]]:gap-1.5 @max-4xl/chathead:has-[[data-usage-warn]]:px-2";
+ 
+-/** The rows at the top of the open model menu, with a ring for every connected AI that reports usage. */
++/** The rows at the top of the open model menu, with a pill for every connected AI: a ring for each that reports usage. */
+ export function UsageMenuRows({ engine }: { engine: string | undefined }) {
+   const instances = useStoreSelector((state) => state.instances);
+   const limits = useEngineLimits();
+-  if (!limits.some(reportsUsage) && !unavailableUsage(instances, limits).length) return null;
++  if (!showsUsageStrip(usageStripEntries(instances, limits))) return null;
+   return <div data-usage-menu className="shrink-0 border-b-[0.5px] border-ink/10 px-3.5 py-2.5"><UsageOverview engine={engine} /></div>;
+ }
+ 
+diff --git a/src/components/ModelPicker.usage.test.ts b/src/components/ModelPicker.usage.test.ts
+index 5eed579..c5945bc 100644
+--- a/src/components/ModelPicker.usage.test.ts
++++ b/src/components/ModelPicker.usage.test.ts
+@@ -252,8 +252,9 @@ describe("the model menu's usage rings", () => {
+   it("show another AI's ring, with no rows until it is pressed, when the bot's own AI reports no usage", async () => {
+     remember([other("codex", "Codex", 91)]);
+     const menu = await openMenu();
+-    expect(rings(menu).map((ring) => ring.getAttribute("aria-pressed"))).toEqual(["false"]);
++    expect(rings(menu).map((ring) => [ring.dataset.usageEngine, ring.getAttribute("aria-pressed")])).toEqual([["codex", "false"], ["claude", "true"]]);
+     expect(shownRows(menu)).toEqual([]);
++    expect(menu.querySelector("[data-usage-unavailable-reason]")?.textContent).toBe("Claude doesn't report remaining usage, so there is no limit to show here.");
+     flushSync(() => rings(menu)[0]!.click());
+     expect(shownRows(menu)).toEqual(["weekly"]);
+   });
+@@ -332,3 +333,93 @@ describe("the model menu's usage rings", () => {
+     expect(studentRings[0]!.hasAttribute("data-usage-unavailable")).toBe(false);
+   });
+ });
++
++describe("the model menu's pills for AIs that report no usage", () => {
++  const basalt: InstanceInfo = {
++    ...claude, instanceId: "coreBotBasalt", driverKind: "customAcp", displayName: "Basalt Qwen Local", access: "custom", icon: { kind: "preset", preset: "basalt" },
++    models: { default: "qwen4-35b-a3b", options: [{ id: "qwen4-35b-a3b", label: "Qwen4 35B A3B via Basalt" }] },
++  };
++  const kimi: InstanceInfo = { ...claude, instanceId: "kimi", driverKind: "kimiAgent", displayName: "Kimi", models: { default: "kimi-code/k3", options: [{ id: "kimi-code/k3", label: "K3" }] } };
++  const antigravity: InstanceInfo = {
++    ...claude, instanceId: "antigravity", driverKind: "antigravityAgent", displayName: "Google Gemini (Antigravity)",
++    models: { default: "gemini-4-neon", options: [{ id: "gemini-4-neon", label: "Gemini 4 Neon" }] },
++  };
++  const droid: InstanceInfo = { ...claude, instanceId: "droid", driverKind: "droidAgent", displayName: "Droid", snapshot: { state: "unavailable", reason: "`droid` isn't installed" } };
++  const opencode = (used: number): EngineLimit => ({ ...usage(used), engine: "opencodeGo", name: "OpenCode", driver: "opencode", window: "weekly", windows: [{ window: "weekly", usedPercent: used, resetsAt: RESET }] });
++  const pills = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLButtonElement>("[data-usage-engine]")];
++  const open = async (bot: Bot = scout) => {
++    flushSync(() => root.render(createElement(ModelPicker, { bot, threadId: bot.threadId })));
++    flushSync(() => chip().click());
++    await settle();
++    return document.querySelector<HTMLElement>("[data-model-picker-content]")!;
++  };
++
++  beforeEach(() => {
++    fixture.instances = [basalt, kimi, droid, claude, antigravity];
++    remember([usage(42), opencode(60)]);
++  });
++
++  it("lists Antigravity, Kimi and Basalt after the AIs that report usage, each with its own mark", async () => {
++    const menu = await open();
++    expect(pills(menu).map((pill) => pill.dataset.usageEngine)).toEqual(["claude", "opencodeGo", "coreBotBasalt", "kimi", "antigravity"]);
++    const quiet = pills(menu).slice(2);
++    expect(quiet.map((pill) => pill.hasAttribute("data-usage-none"))).toEqual([true, true, true]);
++    expect(quiet.map((pill) => pill.hasAttribute("data-usage-unavailable"))).toEqual([false, false, false]);
++    expect(quiet.map((pill) => pill.getAttribute("aria-label"))).toEqual([
++      "Basalt Qwen Local: usage not reported", "Kimi: usage not reported", "Google Gemini (Antigravity): usage not reported",
++    ]);
++    expect(quiet.map((pill) => pill.querySelector("[data-usage-ring]"))).toEqual([null, null, null]);
++    expect(quiet[0]!.querySelector('svg[data-mark="basalt"]')).not.toBeNull();
++    expect(quiet[0]!.querySelectorAll("polygon")).toHaveLength(7);
++    expect(quiet[1]!.querySelector("svg")).not.toBeNull();
++  });
++
++  it("says Basalt reports no usage when its pill is pressed, with no windows to show", async () => {
++    const menu = await open();
++    flushSync(() => pills(menu).find((pill) => pill.dataset.usageEngine === "coreBotBasalt")!.click());
++    expect(menu.querySelector("[data-usage-rows]")?.textContent).toContain("Basalt Qwen Local usage");
++    expect(menu.querySelector("[data-usage-unavailable-reason]")?.textContent).toBe("Basalt Qwen Local doesn't report remaining usage, so there is no limit to show here.");
++    expect(menu.querySelector("[data-usage-row]")).toBeNull();
++    expect(menu.querySelector("[data-usage-external]")).toBeNull();
++  });
++
++  it("lists them while the bot's turn runs, when the menu shows only usage and effort", async () => {
++    // Mid turn the menu opens only for an engine with a reasoning level to change, as Claude has here.
++    fixture.instances = fixture.instances.map((instance) => instance.instanceId === "claude" ? { ...instance, capabilities: { effortLevels: ["low", "medium", "high"] } } : instance);
++    const menu = await open({ ...scout, busy: true });
++    expect(menu.querySelector("[data-model-busy]")).not.toBeNull();
++    expect(menu.firstElementChild?.hasAttribute("data-usage-menu")).toBe(true);
++    expect(pills(menu).map((pill) => pill.dataset.usageEngine)).toEqual(["claude", "opencodeGo", "coreBotBasalt", "kimi", "antigravity"]);
++  });
++
++  it("starts on Basalt's own pill when the bot runs on Basalt", async () => {
++    const menu = await open({ ...scout, modelSelection: { instanceId: "coreBotBasalt", model: "qwen4-35b-a3b" } });
++    expect(pills(menu).find((pill) => pill.getAttribute("aria-pressed") === "true")?.dataset.usageEngine).toBe("coreBotBasalt");
++    expect(menu.querySelector("[data-usage-unavailable-reason]")?.textContent).toContain("Basalt Qwen Local doesn't report remaining usage");
++  });
++
++  it("keeps a letter mark inside its 14 px box, so an endpoint without a brand mark still shows its name", async () => {
++    // A letter mark fills whatever holds it; unboxed in a pill it took the whole pill and left FreeChain's name no room.
++    const freeChain: InstanceInfo = {
++      ...claude, instanceId: "openai-compat-free", driverKind: "openai-compat", displayName: "FreeChain API", access: "custom",
++      models: { default: "openrouter/free", options: [{ id: "openrouter/free", label: "OpenRouter free" }] },
++    };
++    fixture.instances = [...fixture.instances, freeChain];
++    const menu = await open();
++    const pill = pills(menu).find((each) => each.dataset.usageEngine === "openai-compat-free")!;
++    const box = pill.querySelector<HTMLElement>("[data-usage-mark]");
++    expect(box?.className).toContain("size-3.5");
++    expect(box?.textContent).toBe("O");
++    expect(pill.lastElementChild?.textContent).toBe("FreeChain API");
++    for (const each of pills(menu).filter((one) => one.hasAttribute("data-usage-none"))) {
++      expect(each.firstElementChild?.hasAttribute("data-usage-mark")).toBe(true);
++    }
++  });
++
++  it("leaves out a signed-out engine, and keeps the strip away for a lone engine with no usage", async () => {
++    fixture.instances = [basalt, { ...kimi, snapshot: { ...kimi.snapshot, authenticated: false } }];
++    remember([]);
++    const menu = await open({ ...scout, modelSelection: { instanceId: "coreBotBasalt", model: "qwen4-35b-a3b" } });
++    expect(menu.querySelector("[data-usage-menu]")).toBeNull();
++  });
++});
+diff --git a/src/components/ProviderIcons.tsx b/src/components/ProviderIcons.tsx
+index 44d7097..c694742 100644
+--- a/src/components/ProviderIcons.tsx
++++ b/src/components/ProviderIcons.tsx
+@@ -175,6 +175,27 @@ export function ModelgoMark({ size = 16, className }: IconProps) {
+   </svg>;
+ }
+ 
++/** Basalt, the local model server Core Bot reaches through its ACP adapter: a slate honeycomb of seven pointy-top
++ * hexagons with an orange one in the middle, on Basalt's dark tile. Drawn from Basalt's own app icon. */
++export function BasaltMark({ size = 16, className }: IconProps) {
++  const id = useId().replace(/\W/gu, "");
++  return <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-hidden="true" data-mark="basalt">
++    <defs>
++      <linearGradient id={`${id}core`} x1="25.6" y1="24.6" x2="38.4" y2="39.4" gradientUnits="userSpaceOnUse"><stop stopColor="#F8934F" /><stop offset="1" stopColor="#E4561C" /></linearGradient>
++    </defs>
++    <rect width="64" height="64" rx="14" fill="#0E1114" />
++    <g strokeLinejoin="round" strokeWidth={1.4}>
++      <polygon fill="#3A4550" stroke="#3A4550" points="24 10.74 30.41 14.44 30.41 21.84 24 25.54 17.59 21.84 17.59 14.44" />
++      <polygon fill="#3A4550" stroke="#3A4550" points="40 10.74 46.41 14.44 46.41 21.84 40 25.54 33.59 21.84 33.59 14.44" />
++      <polygon fill="#222A31" stroke="#222A31" points="16 24.6 22.41 28.3 22.41 35.7 16 39.4 9.59 35.7 9.59 28.3" />
++      <polygon fill="#222A31" stroke="#222A31" points="48 24.6 54.41 28.3 54.41 35.7 48 39.4 41.59 35.7 41.59 28.3" />
++      <polygon fill="#2C353E" stroke="#2C353E" points="24 38.46 30.41 42.16 30.41 49.56 24 53.26 17.59 49.56 17.59 42.16" />
++      <polygon fill="#2C353E" stroke="#2C353E" points="40 38.46 46.41 42.16 46.41 49.56 40 53.26 33.59 49.56 33.59 42.16" />
++      <polygon fill={`url(#${id}core)`} stroke={`url(#${id}core)`} points="32 24.6 38.41 28.3 38.41 35.7 32 39.4 25.59 35.7 25.59 28.3" />
++    </g>
++  </svg>;
++}
++
+ export function ProviderMark({ driverKind, size, className }: IconProps & { driverKind: string }) {
+   switch (driverKind) {
+     case "grok":
+@@ -263,6 +284,8 @@ export function PresetProviderMark({ preset, size = 16, className }: IconProps &
+       return <svg width={size} height={size} viewBox="19.82 17.199 365.556 258.298" className={className} aria-hidden="true"><path fill="#94A3B8" d="M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z" /></svg>;
+     case "deepseek":
+       return <DeepSeekMark size={size} className={className} />;
++    case "basalt":
++      return <BasaltMark size={size} className={className} />;
+     case "ollama":
+       return <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true"><path fill="var(--color-ink)" d="M16.361 10.26a.894.894 0 0 0-.558.47l-.072.148.001.207c0 .193.004.217.059.353.076.193.152.312.291.448.24.238.51.3.872.205a.86.86 0 0 0 .517-.436.752.752 0 0 0 .08-.498c-.064-.453-.33-.782-.724-.897a1.06 1.06 0 0 0-.466 0zm-9.203.005c-.305.096-.533.32-.65.639a1.187 1.187 0 0 0-.06.52c.057.309.31.59.598.667.362.095.632.033.872-.205.14-.136.215-.255.291-.448.055-.136.059-.16.059-.353l.001-.207-.072-.148a.894.894 0 0 0-.565-.472 1.02 1.02 0 0 0-.474.007Zm4.184 2c-.131.071-.223.25-.195.383.031.143.157.288.353.407.105.063.112.072.117.136.004.038-.01.146-.029.243-.02.094-.036.194-.036.222.002.074.07.195.143.253.064.052.076.054.255.059.164.005.198.001.264-.03.169-.082.212-.234.15-.525-.052-.243-.042-.28.087-.355.137-.08.281-.219.324-.314a.365.365 0 0 0-.175-.48.394.394 0 0 0-.181-.033c-.126 0-.207.03-.355.124l-.085.053-.053-.032c-.219-.13-.259-.145-.391-.143a.396.396 0 0 0-.193.032zm.39-2.195c-.373.036-.475.05-.654.086-.291.06-.68.195-.951.328-.94.46-1.589 1.226-1.787 2.114-.04.176-.045.234-.045.53 0 .294.005.357.043.524.264 1.16 1.332 2.017 2.714 2.173.3.033 1.596.033 1.896 0 1.11-.125 2.064-.727 2.493-1.571.114-.226.169-.372.22-.602.039-.167.044-.23.044-.523 0-.297-.005-.355-.045-.531-.288-1.29-1.539-2.304-3.072-2.497a6.873 6.873 0 0 0-.855-.031zm.645.937a3.283 3.283 0 0 1 1.44.514c.223.148.537.458.671.662.166.251.26.508.303.82.02.143.01.251-.043.482-.08.345-.332.705-.672.957a3.115 3.115 0 0 1-.689.348c-.382.122-.632.144-1.525.138-.582-.006-.686-.01-.853-.042-.57-.107-1.022-.334-1.35-.68-.264-.28-.385-.535-.45-.946-.03-.192.025-.509.137-.776.136-.326.488-.73.836-.963.403-.269.934-.46 1.422-.512.187-.02.586-.02.773-.002zm-5.503-11a1.653 1.653 0 0 0-.683.298C5.617.74 5.173 1.666 4.985 2.819c-.07.436-.119 1.04-.119 1.503 0 .544.064 1.24.155 1.721.02.107.031.202.023.208a8.12 8.12 0 0 1-.187.152 5.324 5.324 0 0 0-.949 1.02 5.49 5.49 0 0 0-.94 2.339 6.625 6.625 0 0 0-.023 1.357c.091.78.325 1.438.727 2.04l.13.195-.037.064c-.269.452-.498 1.105-.605 1.732-.084.496-.095.629-.095 1.294 0 .67.009.803.088 1.266.095.555.288 1.143.503 1.534.071.128.243.393.264.407.007.003-.014.067-.046.141a7.405 7.405 0 0 0-.548 1.873c-.062.417-.071.552-.071.991 0 .56.031.832.148 1.279L3.42 24h1.478l-.05-.091c-.297-.552-.325-1.575-.068-2.597.117-.472.25-.819.498-1.296l.148-.29v-.177c0-.165-.003-.184-.057-.293a.915.915 0 0 0-.194-.25 1.74 1.74 0 0 1-.385-.543c-.424-.92-.506-2.286-.208-3.451.124-.486.329-.918.544-1.154a.787.787 0 0 0 .223-.531c0-.195-.07-.355-.224-.522a3.136 3.136 0 0 1-.817-1.729c-.14-.96.114-2.005.69-2.834.563-.814 1.353-1.336 2.237-1.475.199-.033.57-.028.776.01.226.04.367.028.512-.041.179-.085.268-.19.374-.431.093-.215.165-.333.36-.576.234-.29.46-.489.822-.729.413-.27.884-.467 1.352-.561.17-.035.25-.04.569-.04.319 0 .398.005.569.04a4.07 4.07 0 0 1 1.914.997c.117.109.398.457.488.602.034.057.095.177.132.267.105.241.195.346.374.43.14.068.286.082.503.045.343-.058.607-.053.943.016 1.144.23 2.14 1.173 2.581 2.437.385 1.108.276 2.267-.296 3.153-.097.15-.193.27-.333.419-.301.322-.301.722-.001 1.053.493.539.801 1.866.708 3.036-.062.772-.26 1.463-.533 1.854a2.096 2.096 0 0 1-.224.258.916.916 0 0 0-.194.25c-.054.109-.057.128-.057.293v.178l.148.29c.248.476.38.823.498 1.295.253 1.008.231 2.01-.059 2.581a.845.845 0 0 0-.044.098c0 .006.329.009.732.009h.73l.02-.074.036-.134c.019-.076.057-.3.088-.516.029-.217.029-1.016 0-1.258-.11-.875-.295-1.57-.597-2.226-.032-.074-.053-.138-.046-.141.008-.005.057-.074.108-.152.376-.569.607-1.284.724-2.228.031-.26.031-1.378 0-1.628-.083-.645-.182-1.082-.348-1.525a6.083 6.083 0 0 0-.329-.7l-.038-.064.131-.194c.402-.604.636-1.262.727-2.04a6.625 6.625 0 0 0-.024-1.358 5.512 5.512 0 0 0-.939-2.339 5.325 5.325 0 0 0-.95-1.02 8.097 8.097 0 0 1-.186-.152.692.692 0 0 1 .023-.208c.208-1.087.201-2.443-.017-3.503-.19-.924-.535-1.658-.98-2.082-.354-.338-.716-.482-1.15-.455-.996.059-1.8 1.205-2.116 3.01a6.805 6.805 0 0 0-.097.726c0 .036-.007.066-.015.066a.96.96 0 0 1-.149-.078A4.857 4.857 0 0 0 12 3.03c-.832 0-1.687.243-2.456.698a.958.958 0 0 1-.148.078c-.008 0-.015-.03-.015-.066a6.71 6.71 0 0 0-.097-.725C8.997 1.392 8.337.319 7.46.048a2.096 2.096 0 0 0-.585-.041Zm.293 1.402c.248.197.523.759.682 1.388.03.113.06.244.069.292.007.047.026.152.041.233.067.365.098.76.102 1.24l.002.475-.12.175-.118.178h-.278c-.324 0-.646.041-.954.124l-.238.06c-.033.007-.038-.003-.057-.144a8.438 8.438 0 0 1 .016-2.323c.124-.788.413-1.501.696-1.711.067-.05.079-.049.157.013zm9.825-.012c.17.126.358.46.498.888.28.854.36 2.028.212 3.145-.019.14-.024.151-.057.144l-.238-.06a3.693 3.693 0 0 0-.954-.124h-.278l-.119-.178-.119-.175.002-.474c.004-.669.066-1.19.214-1.772.157-.623.434-1.185.68-1.382.078-.062.09-.063.159-.012z" /></svg>;
+   }
+diff --git a/src/lib/usage-engines.test.ts b/src/lib/usage-engines.test.ts
+new file mode 100644
+index 0000000..0dede02
+--- /dev/null
++++ b/src/lib/usage-engines.test.ts
+@@ -0,0 +1,99 @@
++// Which AIs the model menu's usage strip lists. The live Core Bot this was written for had Claude, Codex and OpenCode
++// reporting usage, and Antigravity, Kimi and the Basalt ACP engine connected but missing from the strip.
++import { describe, expect, it } from "vitest";
++
++import type { EngineLimit } from "../../shared/limit-reset";
++import type { InstanceInfo } from "@/state/store";
++import { isUnreadUsage, showsUsagePills, showsUsageStrip, unreadUsageEngines, usageStripEntries, type UsageStripEntry } from "./usage-engines";
++
++const engine = (instanceId: string, driverKind: string, displayName: string, extra: Partial<InstanceInfo> = {}): InstanceInfo => ({
++  instanceId, driverKind, displayName, access: "subscription",
++  snapshot: { state: "available", version: "1.0.0", authenticated: true },
++  models: { default: `${instanceId}-model`, options: [{ id: `${instanceId}-model`, label: `${displayName} model` }] },
++  ...extra,
++});
++const basalt = engine("coreBotBasalt", "customAcp", "Basalt Qwen Local", { access: "custom", icon: { kind: "preset", preset: "basalt" } });
++const claude = engine("claude", "claudeAgent", "Claude");
++const codex = engine("codex", "codex", "Codex");
++const kimi = engine("kimi", "kimiAgent", "Kimi");
++const antigravity = engine("antigravity", "antigravityAgent", "Google Gemini (Antigravity)");
++const opencode = engine("opencodeGo", "opencodeGo", "OpenCode");
++const notInstalled = engine("droid", "droidAgent", "Droid", { snapshot: { state: "unavailable", reason: "`droid` isn't installed" } });
++
++const limit = (id: string, name: string, used: number | null, extra: Partial<EngineLimit> = {}): EngineLimit => ({
++  engine: id, name, driver: "claude", window: used === null ? null : "weekly", usedPercent: used, resetsAt: null, blocked: false, ...extra,
++});
++const reported = [limit("claude", "Claude", 42), limit("codex", "Codex", 1, { driver: "codex" }), limit("opencodeGo", "OpenCode", 60, { driver: "opencode" })];
++const ids = (entries: readonly UsageStripEntry[]) => entries.map((entry) => entry.engine);
++const quiet = (entries: readonly UsageStripEntry[]) => entries.filter((entry) => isUnreadUsage(entry) && entry.usageElsewhere === "none").map((entry) => entry.engine);
++
++describe("the usage strip's engines", () => {
++  it("lists Antigravity, Kimi and Basalt after the AIs that report usage, in the instance list's order", () => {
++    const entries = usageStripEntries([basalt, kimi, notInstalled, claude, codex, antigravity, opencode], reported);
++    expect(ids(entries)).toEqual(["claude", "codex", "opencodeGo", "coreBotBasalt", "kimi", "antigravity"]);
++    expect(quiet(entries)).toEqual(["coreBotBasalt", "kimi", "antigravity"]);
++  });
++
++  it("carries each quiet engine's name, driver and icon, so Basalt draws its own mark", () => {
++    const [entry] = unreadUsageEngines([basalt], []);
++    expect(entry).toEqual({
++      engine: "coreBotBasalt", name: "Basalt Qwen Local", usageUnavailable: true, usageElsewhere: "none",
++      instance: { driverKind: "customAcp", icon: { kind: "preset", preset: "basalt" } },
++    });
++  });
++
++  it("leaves out an engine that is not installed, is signed out, or has no model to pick", () => {
++    const signedOut = { ...kimi, snapshot: { ...kimi.snapshot, authenticated: false } };
++    const noModels = { ...antigravity, models: { default: "", options: [] } };
++    expect(unreadUsageEngines([notInstalled, signedOut, noModels], [])).toEqual([]);
++  });
++
++  it("keeps an engine whose sign-in it cannot tell, as a custom endpoint without accounts reports", () => {
++    const local = { ...basalt, snapshot: { state: "available" as const, version: "0.5.0" } };
++    expect(ids(unreadUsageEngines([local], []))).toEqual(["coreBotBasalt"]);
++  });
++
++  it("never lists an AI twice, and leaves one with an unread limit row to that row", () => {
++    const unread = limit("antigravity", "Antigravity", null, { driver: "antigravity" });
++    const entries = usageStripEntries([claude, codex, antigravity, kimi], [...reported, unread]);
++    expect(ids(entries)).toEqual(["claude", "codex", "opencodeGo", "kimi"]);
++  });
++
++  it("keeps the ChatGPT plan and Grok accounts on their own pages, and only once signed in", () => {
++    const plan = engine("chatgpt", "codex", "ChatGPT plan", { snapshot: { state: "available", authenticated: true, chatgptPlan: true } });
++    const grokBuild = engine("grokBuild", "grokBuild", "Grok Build");
++    const grokBuildSignedOut = { ...grokBuild, snapshot: { state: "available" as const, version: "1.5.3", authenticated: false } };
++    const superGrokUnknown = engine("grok", "grokAgent", "Grok (SuperGrok)", { snapshot: { state: "available", version: "1" } });
++    const entries = unreadUsageEngines([plan, grokBuild], []);
++    expect(entries.map((entry) => [entry.engine, entry.usageElsewhere])).toEqual([["chatgpt", "chatgpt"], ["grokBuild", "grokBuild"]]);
++    expect(unreadUsageEngines([grokBuildSignedOut, superGrokUnknown], [])).toEqual([]);
++  });
++
++  it("lists a ChatGPT plan on its page until it reports numbers of its own", () => {
++    const plan = engine("chatgpt", "codex", "ChatGPT plan", { snapshot: { state: "available", authenticated: true, chatgptPlan: true } });
++    expect(ids(usageStripEntries([plan], [limit("chatgpt", "ChatGPT plan", null, { driver: "codex" })]))).toEqual(["chatgpt"]);
++    expect(ids(usageStripEntries([plan], [limit("chatgpt", "ChatGPT plan", 100, { driver: "codex", blocked: true })]))).toEqual(["chatgpt"]);
++    expect(isUnreadUsage(usageStripEntries([plan], [limit("chatgpt", "ChatGPT plan", 100, { driver: "codex", blocked: true })])[0]!)).toBe(false);
++  });
++});
++
++describe("when the usage strip shows", () => {
++  it("stays away for one AI that reports nothing, and shows for two", () => {
++    expect(showsUsageStrip(usageStripEntries([basalt], []))).toBe(false);
++    expect(showsUsageStrip(usageStripEntries([basalt, kimi], []))).toBe(true);
++    expect(showsUsageStrip([])).toBe(false);
++  });
++
++  it("shows for one AI that reports usage, or one account whose usage is on its own page", () => {
++    expect(showsUsageStrip(usageStripEntries([claude], [reported[0]!]))).toBe(true);
++    const plan = engine("chatgpt", "codex", "ChatGPT plan", { snapshot: { state: "available", authenticated: true, chatgptPlan: true } });
++    expect(showsUsageStrip(usageStripEntries([plan], []))).toBe(true);
++  });
++
++  it("draws a pill for each AI only when there is more than the bot's own", () => {
++    expect(showsUsagePills(usageStripEntries([claude], [reported[0]!]), "claude")).toBe(false);
++    expect(showsUsagePills(usageStripEntries([claude, basalt], [reported[0]!]), "claude")).toBe(true);
++    expect(showsUsagePills(usageStripEntries([claude, basalt], [reported[0]!]), "coreBotBasalt")).toBe(true);
++    expect(showsUsagePills(usageStripEntries([basalt], []), "coreBotBasalt")).toBe(false);
++  });
++});
+diff --git a/src/lib/usage-engines.ts b/src/lib/usage-engines.ts
+new file mode 100644
+index 0000000..0186e36
+--- /dev/null
++++ b/src/lib/usage-engines.ts
+@@ -0,0 +1,78 @@
++// Which AIs the model menu's usage strip lists: every connected one, not only those that report usage.
++import type { InstanceInfo } from "@/state/store";
++import { reportsUsage, type EngineLimit } from "@/lib/limit-resets";
++
++/** Accounts whose provider keeps the remaining usage on its own page: ChatGPT's Usage page for a direct ChatGPT plan,
++ * Cursor's dashboard for Grok Build, and nowhere this app can point to for Grok (SuperGrok). */
++export type UsageElsewhere = "chatgpt" | "grokBuild" | "superGrok";
++
++/** A connected AI listed without numbers. `usageElsewhere` names the page that has them, or "none" when the AI gives
++ * no remaining usage to anyone (Antigravity while its Gemini windows are unread, Kimi, a custom ACP engine like Basalt). */
++export interface UnreadUsage {
++  engine: string;
++  name: string;
++  usageUnavailable: true;
++  usageElsewhere: UsageElsewhere | "none";
++  /** What draws its mark: the driver and any icon the instance was given. */
++  instance: Pick<InstanceInfo, "driverKind" | "icon">;
++}
++
++export type UsageStripEntry = EngineLimit | UnreadUsage;
++
++export const isUnreadUsage = (entry: UsageStripEntry): entry is UnreadUsage =>
++  "usageUnavailable" in entry && entry.usageUnavailable === true;
++
++type StripInstance = Pick<InstanceInfo, "instanceId" | "displayName" | "driverKind" | "icon" | "snapshot" | "models">;
++
++function elsewhereFor(instance: StripInstance): UsageElsewhere | null {
++  if (instance.driverKind === "codex" && instance.snapshot.chatgptPlan === true) return "chatgpt";
++  if (instance.driverKind === "grokBuild") return "grokBuild";
++  if (instance.driverKind === "grokAgent") return "superGrok";
++  return null;
++}
++
++/** Grok Build and SuperGrok are listed only with their page elsewhere, never as "none": signed out, they are left out. */
++const ELSEWHERE_DRIVERS: ReadonlySet<string> = new Set(["grokBuild", "grokAgent"]);
++
++/** Ready to run a turn: available, not signed out, and with a model to pick. */
++function connected(instance: StripInstance): boolean {
++  return instance.snapshot.state === "available"
++    && instance.snapshot.authenticated !== false
++    && instance.models.options.length > 0;
++}
++
++/** The connected AIs that report no usage, in the instance list's order. An account whose usage is elsewhere is left
++ * out only once it reports numbers here; any other AI with a limit row, even one without numbers yet, is left to that
++ * row: it does report usage, it just has not been read. */
++export function unreadUsageEngines(instances: readonly StripInstance[], limits: readonly EngineLimit[]): UnreadUsage[] {
++  const reporting = new Set(limits.filter(reportsUsage).map((limit) => limit.engine));
++  const listed = new Set(limits.map((limit) => limit.engine));
++  return instances.flatMap((instance): UnreadUsage[] => {
++    if (reporting.has(instance.instanceId) || instance.snapshot.state !== "available") return [];
++    const elsewhere = elsewhereFor(instance);
++    // A page elsewhere is named only for an account known to be signed in: it would show another account's numbers.
++    if (elsewhere && instance.snapshot.authenticated !== true) return [];
++    if (!elsewhere && (ELSEWHERE_DRIVERS.has(instance.driverKind) || listed.has(instance.instanceId) || !connected(instance))) return [];
++    return [{
++      engine: instance.instanceId, name: instance.displayName, usageUnavailable: true,
++      usageElsewhere: elsewhere ?? "none", instance: { driverKind: instance.driverKind, icon: instance.icon },
++    }];
++  });
++}
++
++/** The strip's entries: the AIs that report usage first, in the server's order, then every other connected AI. */
++export function usageStripEntries(instances: readonly StripInstance[], limits: readonly EngineLimit[]): UsageStripEntry[] {
++  return [...limits.filter(reportsUsage), ...unreadUsageEngines(instances, limits)];
++}
++
++/** The strip earns its place at the top of the model menu when some AI reports usage, an account's usage is on a page
++ * elsewhere, or there are two AIs to tell apart. One AI with no usage alone would only say so. */
++export function showsUsageStrip(entries: readonly UsageStripEntry[]): boolean {
++  return entries.some((entry) => !isUnreadUsage(entry) || entry.usageElsewhere !== "none") || entries.length >= 2;
++}
++
++/** A pill for each entry shows only when there is more than the bot's own AI, or an account whose usage is elsewhere. */
++export function showsUsagePills(entries: readonly UsageStripEntry[], engine: string | undefined): boolean {
++  return entries.some((entry) => entry.engine !== engine)
++    || entries.some((entry) => isUnreadUsage(entry) && entry.usageElsewhere !== "none");
++}

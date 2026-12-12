@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Bot model menu: every connected engine, and the Basalt icon</title>
+<style>
+:root { --bg:#ffffff; --fg:#1d1f24; --muted:#5b6170; --line:#d9dce3; --card:#f5f6f9; --good:#1f8a4c; --bad:#c2410c; --info:#2f5fd0; --warn:#a16207; --grey:#8a90a0; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14161a; --fg:#e7e9ee; --muted:#a3a9b7; --line:#2f333c; --card:#1d2026; --good:#4ade80; --bad:#fb923c; --info:#7aa2ff; --warn:#facc15; --grey:#6b7280; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:28px 22px 60px; }
+h1 { font-size:1.6rem; margin:0 0 4px; } h2 { font-size:1.2rem; margin:34px 0 10px; border-bottom:1px solid var(--line); padding-bottom:4px; } h3 { font-size:1.02rem; margin:20px 0 6px; }
+.meta { color:var(--muted); font-size:.92rem; }
+.summary { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 20px; margin:18px 0; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:16px 0; }
+.kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+.kpi b { display:block; font-size:1.5rem; } .kpi span { color:var(--muted); font-size:.88rem; }
+table { border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:.93rem; }
+th, td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; } th { background:var(--card); }
+code { font-family:Consolas, "Cascadia Mono", monospace; font-size:.88em; background:var(--card); padding:1px 4px; border-radius:4px; }
+svg { width:100%; height:auto; display:block; } svg text { fill:var(--fg); font-family:"Segoe UI", system-ui, sans-serif; } svg .muted { fill:var(--muted); }
+.good { color:var(--good); font-weight:600; } .bad { color:var(--bad); font-weight:600; } .warn { color:var(--warn); font-weight:600; }
+figure { margin:14px 0; } figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
+.icons { display:flex; gap:22px; align-items:flex-end; margin:10px 0; } .icons figure { margin:0; text-align:center; } .icons svg { width:auto; }
+dt { font-weight:600; margin-top:8px; } dd { margin:2px 0 0 18px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>Core Bot model menu: every connected engine, and the Basalt icon</h1>
+<div class="meta">11 December 2026 · Core_Bot branch <code>engine-listing-basalt-icon</code> · patch <code>Native/Engine_Listing.patch</code> (OpenMausBot commit <code>9eae1e3</code> on branch <code>core-bot-engine-listing</code>) against pinned upstream <code>551b3a8</code></div>
+
+<div class="summary">
+<p><b>In plain words.</b> The row of engine buttons at the top of the model menu (the pills with usage rings) only showed engines that tell Core Bot how much usage is left. Only Claude, Codex and OpenCode do. Antigravity, Kimi and Basalt were installed, signed in and offering models, but they never got a button. While a bot is working, that row and the Effort setting are all the menu shows, which is what the screenshot showed.</p>
+<p><b>The fix.</b> The row now lists every connected engine: the ones that report usage first, then the rest with their own icon and the words “usage not reported”. Engines that are not installed, signed out or without models stay out.</p>
+<p><b>The Basalt icon.</b> No icon file existed on this PC, so it was drawn from the reference picture and added as a built in choice named <code>basalt</code>. The live install already shows the same picture, now on <b>Basalt via RAC</b> too.</p>
+<p><b>What still needs the owner.</b> Kimi refuses this account: its plan has no Kimi Code access. For Basalt, use <b>Basalt via RAC</b>. The older “Basalt Qwen Local” entry is broken: the laptop's AI relay port does not answer (restart its relay task on the laptop), and the entry also lost its command. Long threads on Basalt via RAC overflow the laptop's 32768 token window; a 65536 window with <code>--fit-max-tokens</code> on the laptop gives them room.</p>
+</div>
+
+<div class="kpis">
+<div class="kpi"><b>3 → 7</b><span>engines in the pill row with the live data</span></div>
+<div class="kpi"><b class="good">2 of 3</b><span>asked engines answer a real check (Antigravity, Basalt via RAC)</span></div>
+<div class="kpi"><b>1 s</b><span>Basalt via RAC answer to the connection check</span></div>
+<div class="kpi"><b class="bad">HTTP 403</b><span>Kimi: subscription without Kimi Code</span></div>
+</div>
+
+<h2>The pill row, before and after</h2>
+<figure>
+<svg viewBox="0 0 960 250" role="img" aria-label="Before: Claude, Codex, OpenCode. After: the same plus Kimi, Antigravity, Basalt via RAC and FreeChain API">
+  <text x="0" y="18" font-size="14" font-weight="600">Pills at the top of the model menu, from the running server's answers at 21:57</text>
+  <text x="0" y="70" font-size="13">Before</text>
+  <text x="0" y="170" font-size="13">After</text>
+  <!-- usage rings: arc length is the share left -->
+  <g font-size="12">
+    <g transform="translate(90,52)"><rect width="118" height="34" rx="17" fill="var(--card)" stroke="var(--line)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--bad)" stroke-width="3" stroke-dasharray="5.7 56.5" transform="rotate(-90 17 17)"/><text x="34" y="21">Claude 90 %</text></g>
+    <g transform="translate(216,52)"><rect width="118" height="34" rx="17" fill="var(--card)" stroke="var(--line)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--warn)" stroke-width="3" stroke-dasharray="23.7 56.5" transform="rotate(-90 17 17)"/><text x="34" y="21">Codex 58 %</text></g>
+    <g transform="translate(342,52)"><rect width="132" height="34" rx="17" fill="var(--card)" stroke="var(--line)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--warn)" stroke-width="3" stroke-dasharray="22.6 56.5" transform="rotate(-90 17 17)"/><text x="34" y="21">OpenCode 60 %</text></g>
+    <text x="490" y="74" class="muted">Antigravity, Kimi and Basalt: no pill at all</text>
+
+    <g transform="translate(90,152)"><rect width="118" height="34" rx="17" fill="var(--card)" stroke="var(--line)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--bad)" stroke-width="3" stroke-dasharray="5.7 56.5" transform="rotate(-90 17 17)"/><text x="34" y="21">Claude 90 %</text></g>
+    <g transform="translate(216,152)"><rect width="118" height="34" rx="17" fill="var(--card)" stroke="var(--line)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--warn)" stroke-width="3" stroke-dasharray="23.7 56.5" transform="rotate(-90 17 17)"/><text x="34" y="21">Codex 58 %</text></g>
+    <g transform="translate(342,152)"><rect width="132" height="34" rx="17" fill="var(--card)" stroke="var(--line)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--warn)" stroke-width="3" stroke-dasharray="22.6 56.5" transform="rotate(-90 17 17)"/><text x="34" y="21">OpenCode 60 %</text></g>
+    <g transform="translate(482,152)"><rect width="70" height="34" rx="17" fill="none" stroke="var(--info)" stroke-width="1.5"/><circle cx="17" cy="17" r="8" fill="var(--grey)"/><text x="13.5" y="21" font-size="10" fill="#fff" style="fill:#fff">K</text><text x="31" y="21">Kimi</text></g>
+    <g transform="translate(560,152)"><rect width="110" height="34" rx="17" fill="none" stroke="var(--info)" stroke-width="1.5"/><circle cx="17" cy="17" r="8" fill="var(--grey)"/><text x="13.5" y="21" font-size="10" style="fill:#fff">G</text><text x="31" y="21">Antigravity</text></g>
+    <g transform="translate(678,152)"><rect width="128" height="34" rx="17" fill="none" stroke="var(--info)" stroke-width="1.5"/>
+      <g transform="translate(8,8) scale(0.28)"><rect width="64" height="64" rx="14" fill="#0E1114"/><g stroke-linejoin="round" stroke-width="1.4"><polygon points="24 10.74 30.41 14.44 30.41 21.84 24 25.54 17.59 21.84 17.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="40 10.74 46.41 14.44 46.41 21.84 40 25.54 33.59 21.84 33.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="16 24.6 22.41 28.3 22.41 35.7 16 39.4 9.59 35.7 9.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="48 24.6 54.41 28.3 54.41 35.7 48 39.4 41.59 35.7 41.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="24 38.46 30.41 42.16 30.41 49.56 24 53.26 17.59 49.56 17.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="40 38.46 46.41 42.16 46.41 49.56 40 53.26 33.59 49.56 33.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="32 24.6 38.41 28.3 38.41 35.7 32 39.4 25.59 35.7 25.59 28.3" fill="#EE7234" stroke="#EE7234"/></g></g>
+      <text x="31" y="21">Basalt via RAC</text></g>
+    <g transform="translate(814,152)"><rect width="120" height="34" rx="17" fill="none" stroke="var(--info)" stroke-width="1.5"/><circle cx="17" cy="17" r="8" fill="var(--grey)"/><text x="13.5" y="21" font-size="10" style="fill:#fff">F</text><text x="31" y="21">FreeChain API</text></g>
+    <text x="482" y="212" class="muted">blue outline: engines that report no usage, shown with their own icon and “usage not reported”</text>
+  </g>
+</svg>
+<figcaption>Ring length is the share of usage left. The letters stand in for each engine's own mark; Basalt via RAC shows the honeycomb.</figcaption>
+</figure>
+
+<h2>Live checks through the running Core Bot</h2>
+<p>Each check sends “This is a connection check. Reply with the single word OK.” through the engine, the same check the app's Engines settings run.</p>
+<figure>
+<svg viewBox="0 0 960 200" role="img" aria-label="Check time per engine: Antigravity 9 seconds OK, Kimi 9 seconds refused, Basalt via RAC 1 second OK, Basalt Qwen Local 24 seconds failed">
+  <line x1="200" y1="20" x2="200" y2="170" stroke="var(--line)"/>
+  <g font-size="13">
+    <text x="0" y="42">Antigravity</text><rect x="200" y="28" width="270" height="20" fill="var(--good)"/><text x="478" y="43">9 s · OK</text>
+    <text x="0" y="78">Kimi</text><rect x="200" y="64" width="270" height="20" fill="var(--bad)"/><text x="478" y="79">9 s · refused: no Kimi Code on this plan (HTTP 403)</text>
+    <text x="0" y="114">Basalt via RAC</text><rect x="200" y="100" width="30" height="20" fill="var(--good)"/><text x="238" y="115">1 s · OK, model qwen4-35b-a3b</text>
+    <text x="0" y="150">Basalt Qwen Local</text><rect x="200" y="136" width="720" height="20" fill="var(--bad)"/><text x="208" y="151" style="fill:#fff">24 s · “Basalt is unavailable over RAC” (earlier); now “needs its command”</text>
+  </g>
+  <text x="200" y="190" font-size="11" class="muted">scale: 30 px per second</text>
+</svg>
+</figure>
+
+<h2>Why the two Basalt entries behave differently</h2>
+<figure>
+<svg viewBox="0 0 960 230" role="img" aria-label="Basalt via RAC goes through the RAC Bridge and answers; Basalt Qwen Local goes through the ACP adapter and the older relay, which returns HTTP 502">
+  <g font-size="13">
+    <rect x="0" y="30" width="150" height="44" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="18" y="57">Core Bot</text>
+    <rect x="0" y="140" width="150" height="44" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="18" y="167">Core Bot</text>
+    <rect x="210" y="30" width="200" height="44" rx="8" fill="var(--card)" stroke="var(--good)"/><text x="222" y="50">Basalt via RAC</text><text x="222" y="66" font-size="11" class="muted">OpenAI compatible engine</text>
+    <rect x="470" y="30" width="210" height="44" rx="8" fill="var(--card)" stroke="var(--good)"/><text x="482" y="50">RAC Bridge</text><text x="482" y="66" font-size="11" class="muted">loopback listener on this PC</text>
+    <rect x="740" y="30" width="210" height="44" rx="8" fill="var(--card)" stroke="var(--good)"/><text x="752" y="50">Basalt on the laptop</text><text x="752" y="66" font-size="11" class="muted">qwen4-35b-a3b</text>
+    <line x1="150" y1="52" x2="210" y2="52" stroke="var(--good)" stroke-width="2"/><line x1="410" y1="52" x2="470" y2="52" stroke="var(--good)" stroke-width="2"/><line x1="680" y1="52" x2="740" y2="52" stroke="var(--good)" stroke-width="2"/>
+    <text x="210" y="100" class="good">answers in 1 s</text>
+    <rect x="210" y="140" width="200" height="44" rx="8" fill="var(--card)" stroke="var(--bad)"/><text x="222" y="160">Basalt Qwen Local</text><text x="222" y="176" font-size="11" class="muted">ACP adapter, needs a command</text>
+    <rect x="470" y="140" width="210" height="44" rx="8" fill="var(--card)" stroke="var(--bad)"/><text x="482" y="160">RAC client connector</text><text x="482" y="176" font-size="11" class="muted">127.0.0.1:18080, answers 502</text>
+    <line x1="150" y1="162" x2="210" y2="162" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 4"/><line x1="410" y1="162" x2="470" y2="162" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 4"/>
+    <rect x="740" y="140" width="210" height="44" rx="8" fill="var(--card)" stroke="var(--bad)"/><text x="752" y="160">laptop AI relay</text><text x="752" y="176" font-size="11" class="muted">TCP 18443, no answer in 8 s</text><line x1="680" y1="162" x2="740" y2="162" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="210" y="212" font-size="12" class="muted">The command was lost when the entry was first saved (21:15), and the Start Menu launcher does not supply it.</text>
+  </g>
+</svg>
+</figure>
+
+<h2>The Basalt icon</h2>
+<div class="icons">
+<figure><svg width="96" height="96" viewBox="0 0 64 64" aria-label="Basalt icon, large"><rect width="64" height="64" rx="14" fill="#0E1114"/><g stroke-linejoin="round" stroke-width="1.4"><polygon points="24 10.74 30.41 14.44 30.41 21.84 24 25.54 17.59 21.84 17.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="40 10.74 46.41 14.44 46.41 21.84 40 25.54 33.59 21.84 33.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="16 24.6 22.41 28.3 22.41 35.7 16 39.4 9.59 35.7 9.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="48 24.6 54.41 28.3 54.41 35.7 48 39.4 41.59 35.7 41.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="24 38.46 30.41 42.16 30.41 49.56 24 53.26 17.59 49.56 17.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="40 38.46 46.41 42.16 46.41 49.56 40 53.26 33.59 49.56 33.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="32 24.6 38.41 28.3 38.41 35.7 32 39.4 25.59 35.7 25.59 28.3" fill="#EE7234" stroke="#EE7234"/></g></svg><figcaption>96 px</figcaption></figure>
+<figure><svg width="32" height="32" viewBox="0 0 64 64" aria-label="Basalt icon, menu size"><rect width="64" height="64" rx="14" fill="#0E1114"/><g stroke-linejoin="round" stroke-width="1.4"><polygon points="24 10.74 30.41 14.44 30.41 21.84 24 25.54 17.59 21.84 17.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="40 10.74 46.41 14.44 46.41 21.84 40 25.54 33.59 21.84 33.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="16 24.6 22.41 28.3 22.41 35.7 16 39.4 9.59 35.7 9.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="48 24.6 54.41 28.3 54.41 35.7 48 39.4 41.59 35.7 41.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="24 38.46 30.41 42.16 30.41 49.56 24 53.26 17.59 49.56 17.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="40 38.46 46.41 42.16 46.41 49.56 40 53.26 33.59 49.56 33.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="32 24.6 38.41 28.3 38.41 35.7 32 39.4 25.59 35.7 25.59 28.3" fill="#EE7234" stroke="#EE7234"/></g></svg><figcaption>32 px</figcaption></figure>
+<figure><svg width="16" height="16" viewBox="0 0 64 64" aria-label="Basalt icon, small"><rect width="64" height="64" rx="14" fill="#0E1114"/><g stroke-linejoin="round" stroke-width="1.4"><polygon points="24 10.74 30.41 14.44 30.41 21.84 24 25.54 17.59 21.84 17.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="40 10.74 46.41 14.44 46.41 21.84 40 25.54 33.59 21.84 33.59 14.44" fill="#3A4550" stroke="#3A4550"/><polygon points="16 24.6 22.41 28.3 22.41 35.7 16 39.4 9.59 35.7 9.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="48 24.6 54.41 28.3 54.41 35.7 48 39.4 41.59 35.7 41.59 28.3" fill="#222A31" stroke="#222A31"/><polygon points="24 38.46 30.41 42.16 30.41 49.56 24 53.26 17.59 49.56 17.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="40 38.46 46.41 42.16 46.41 49.56 40 53.26 33.59 49.56 33.59 42.16" fill="#2C353E" stroke="#2C353E"/><polygon points="32 24.6 38.41 28.3 38.41 35.7 32 39.4 25.59 35.7 25.59 28.3" fill="#EE7234" stroke="#EE7234"/></g></svg><figcaption>16 px</figcaption></figure>
+</div>
+<p>Seven hexagons with their points up, 7.4 units across and 16 units apart, on a dark rounded square (<code>#0E1114</code>); the centre one is orange. In the app the centre uses a gradient from <code>#F8934F</code> to <code>#E4561C</code>; here it is the flat middle colour.</p>
+
+<h2>Findings in detail</h2>
+<h3>The pills listed only usage reporters</h3>
+<ul>
+<li><code>/api/limit-resets</code> returned three engines: claude 90 %, codex 58 %, opencodeGo 60 % (21:57).</li>
+<li><code>/api/instances</code>: kimi available, signed in, 6 models; antigravity available, signed in, 8 models; Basalt via RAC available, signed in, 1 model; FreeChain API available, 1 model.</li>
+<li><code>UsageOverview</code> built its pills from limit rows plus three “usage elsewhere” accounts (ChatGPT plan, Grok Build, SuperGrok), so an engine with neither could never appear.</li>
+</ul>
+<h3>Basalt Qwen Local lost its command, and its route is down</h3>
+<ul>
+<li>Its entry was first saved to <code>config.json</code> at 21:15, when its icon was set, with only <code>driver</code>, <code>displayName</code> and <code>icon</code>. <code>persistableInstanceConfigs</code> keeps <code>config</code> only for entries already saved; a fleet addition gets <code>config.cli</code> from <code>CORE_BOT_BASALT_ACP_COMMAND</code> when the server loads, so the first save dropped it, and the saved entry wins from then on.</li>
+<li>The Start Menu launcher does not set <code>CORE_BOT_BASALT_ACP_COMMAND</code> (<code>Native/Launch.py</code> does). After the 21:28 restart the engine reports “a custom ACP engine needs its command”.</li>
+<li>Before that its check failed after 24 s with “Basalt is unavailable over RAC”. The adapter calls the RAC client connector on 127.0.0.1:18080, which forwards to the laptop's AI relay on TCP 18443. From this PC that port gets no answer (8 s timeout) while the laptop's streaming ports answer, so the connector returns 502 “Host is not reachable” (<code>Basalt_ACP.py</code> line 139).</li>
+<li>Likely cause, found by the Basalt over RAC session: the relay installer binds the relay to the laptop's wireless address at install time and scopes its firewall rule to that interface and profile, and the laptop's address changed today. Check on the laptop with <code>Get-NetTCPConnection -State Listen -LocalPort 8080,18443</code>, <code>Get-ScheduledTask -TaskName 'Remote Access Core (Host) AI Relay' | Get-ScheduledTaskInfo</code> and <code>Get-NetConnectionProfile</code>; fix by restarting that task, or rerun the installer plan with <code>-AddFirewallRule</code>. Agents cannot reach the laptop (its SSH port is closed).</li>
+<li>Basalt via RAC: a long thread switched to it failed at 21:44 with HTTP 400, prompt 34304 tokens plus 3056 max tokens over the 32768 window (91 history messages, 20 tools). Core Bot shrinks and resends only refusals that <code>chat-size-limit.ts</code> recognizes; Basalt's wording is not one. The Basalt over RAC session is fixing that.</li>
+</ul>
+<h3>Kimi refuses this account</h3>
+<ul>
+<li>Core Bot's Kimi CLI (2.5.2) and the user install (2.7.2) share one sign in. Direct runs with <code>kimi-code/kimi-for-coding</code> and <code>kimi-code/k3</code> both fail with <code>provider.auth_error</code> HTTP 403: the subscription does not include Kimi Code. <code>kimi doctor</code> reports the setup fine.</li>
+<li>Kimi's status check keeps giving “no clear answer”, so it still shows as available.</li>
+</ul>
+
+<h2>The change</h2>
+<table>
+<tr><th>File</th><th>What changed</th></tr>
+<tr><td><code>src/lib/usage-engines.ts</code> (new)</td><td>Which engines the pills list, in which order, and when the row shows at all</td></tr>
+<tr><td><code>src/components/EngineUsage.tsx</code></td><td>Pills and reason line for engines that report no usage, with the engine's own icon</td></tr>
+<tr><td><code>src/components/ProviderIcons.tsx</code></td><td><code>BasaltMark</code> and the <code>basalt</code> preset</td></tr>
+<tr><td><code>shared/provider-icon.ts</code></td><td><code>basalt</code> preset, label and provider id</td></tr>
+<tr><td><code>src/locales/en.json</code></td><td>“usage not reported” and the reason sentence</td></tr>
+<tr><td><code>src/lib/usage-engines.test.ts</code> (new), <code>ModelPicker.usage.test.ts</code></td><td>Listing rules and the menu, including a busy bot and a lone Basalt</td></tr>
+<tr><td>Core_Bot <code>Native/Engine_Listing.patch</code></td><td>The commit as a patch, third in <code>NATIVE_PATCHES</code></td></tr>
+<tr><td>Core_Bot <code>Native/Prepare.py</code></td><td>The Basalt fleet entry names <code>icon: { kind: "preset", preset: "basalt" }</code></td></tr>
+<tr><td>Core_Bot <code>Tests/test_native_patches.py</code></td><td>The fleet icon must come from a listed, shipped patch</td></tr>
+</table>
+
+<h2>Tests</h2>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>Vitest, 12 related files (listing, menu, busy menu, icon presets, marks, limits)</td><td class="good">234 tests, all pass</td></tr>
+<tr><td><code>tsc -b</code></td><td class="good">clean</td></tr>
+<tr><td><code>tsc -p tsconfig.server.json</code></td><td>errors only in tar typed files this change does not touch; the shared <code>node_modules</code> has tar 8 while this worktree is plain upstream</td></tr>
+<tr><td>oxlint, changed files</td><td class="good">clean</td></tr>
+<tr><td>Patch chain on <code>551b3a8</code></td><td class="good">Tar_8_Migration, Browser_Reliability, Engine_Listing apply in order</td></tr>
+<tr><td>Core_Bot Python suite</td><td>215 tests, 21 skipped, 5 known Windows fixture errors (symlink privilege WinError 1314, three <code>test_basalt_connection</code> fixtures); <code>test_stdio</code> failed once under load and passes alone</td></tr>
+</table>
+
+<h2>Deployment</h2>
+<ul>
+<li>The change is applied to the live source tree (with two lines of context, since that tree's <code>en.json</code> is rebranded), and both Basalt fleet lines there name the icon.</li>
+<li>No separate swap: the served folder is one whole client bundle, and a swap from another tree could roll back other sessions' uncommitted client fixes. The change shipped with the coordinated rebuild from the live tree instead, and the trial bundle built for this check was deleted.</li>
+<li><b class="good">Deployed 12 Dec 2026.</b> Server bundle built 00:33 (the <code>basalt</code> preset is in its config check, <code>chunk-ICIN3SF7.js</code>), server restarted 00:57. Web bundle served from 01:28: <code>ModelPicker-ngzjL2rh.js</code> and <code>ProviderIcons-CAe9qLzm.js</code> carry the Basalt mark, <code>locale-en-COseCAn7.js</code> carries “usage not reported”.</li>
+<li><b>Seen in a real browser</b> (12 Dec, about 01:57, with the owner's yes): the browser built into the Claude app was paired as the device “Claude check browser” with a code from <code>corebot pair</code>, and the model menu was opened on the bot Jean. The pills read: OpenCode (at its limit), Claude (28 % used), Codex (54 % used), then Kimi, Google Gemini (Antigravity), Basalt via RAC (honeycomb), FreeChain API and Basalt Vision via RAC, each labelled “usage not reported”.</li>
+<li><span class="bad">That check found a bug in this change:</span> FreeChain API and Basalt Vision via RAC showed only an “O” and no name. They have no brand mark, and the letter mark that stands in for one fills whatever holds it; unboxed in a pill it took the whole pill and left the name no room. Fixed in OpenMausBot commit <code>10ee02f</code>: the pill holds every mark in a fixed 14 px box, as the other callers do, with a test. The fix is in the live source tree and in <code>Native/Engine_Listing.patch</code>; it reaches the running Core Bot with the next web build.</li>
+<li><span class="good">Fix verified in the running app</span> (02:5x): Core Bot now runs as the Electron host <code>Core_Bot_Windows_Host_Branded_20261212</code>, which serves its own <code>resources\ui</code> built from the live tree at 02:25. In it every pill icon is 14 px and the names show: FreeChain API 80 px, Basalt Vision via RAC 112 px, Basalt via RAC 83 px.</li>
+<li><span class="bad">New problem in that copy:</span> a rewrite of <code>src/locales/en.json</code> in the live tree at 02:24 dropped this change's two entries, so the pills' labels read “limits.notReported”. Both entries are back in the live tree since about 02:55, and <code>ModelPicker.usage.test.ts</code> passes there. A build with them is ready; it reaches the running app when the host's <code>resources\ui</code> is rebuilt, which is the host owner's call. The Start Menu launcher's Web folder already has it (02:53), with the 01:28 copy archived in <code>archive\Web_20261212_0128</code>.</li>
+<li>Antigravity is missing from the pills in this host because its status check times out (“failed to finish ... taken as its answer”), so the server reports the CLI as not installed although <code>agy.exe</code> is on PATH. The listing rule correctly leaves out an unavailable engine; the CLI probe work in other sessions covers the timeout.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 960 120" role="img" aria-label="FreeChain API pill before the fix: the letter mark is 93.6 px wide and the name 0 px; after: the mark is 14 px and the name shows">
+  <g font-size="13">
+    <text x="0" y="30">Before (01:28 build)</text>
+    <rect x="200" y="12" width="106" height="26" rx="13" fill="none" stroke="var(--bad)" stroke-width="1.5"/>
+    <text x="246" y="30">O</text>
+    <text x="320" y="30" class="muted">letter mark 93.6 px of the 105.6 px pill, name 0 px</text>
+    <text x="0" y="82">After (fix 10ee02f)</text>
+    <rect x="200" y="64" width="128" height="26" rx="13" fill="none" stroke="var(--good)" stroke-width="1.5"/>
+    <rect x="208" y="70" width="14" height="14" rx="3" fill="none" stroke="var(--grey)"/>
+    <text x="211" y="81" font-size="10">O</text>
+    <text x="228" y="82">FreeChain API</text>
+    <text x="342" y="82" class="muted">mark in a fixed 14 px box, name shows</text>
+  </g>
+</svg>
+<figcaption>Widths measured in the live page with the browser's own layout (getBoundingClientRect).</figcaption>
+</figure>
+<ul>
+</ul>
+
+<h2>Follow ups</h2>
+<dl>
+<dt>Keep a fleet addition's settings when it is first saved</dt><dd>server/config.ts with a test, plus <code>CORE_BOT_BASALT_ACP_COMMAND</code> in the Start Menu launcher, or retire Basalt Qwen Local in favour of Basalt via RAC.</dd>
+<dt>Bring the laptop's AI relay back</dt><dd>restart its relay task on the laptop, or point the Basalt ACP adapter at the RAC Bridge so it no longer depends on that port.</dd>
+<dt>Give Basalt a bigger window</dt><dd>65536 tokens with <code>--fit-max-tokens</code> in the laptop's Basalt start command, if the card's memory allows.</dd>
+<dt>Let Kimi's status check report a plan refusal</dt><dd>so a refused account stops showing as available.</dd>
+</dl>
+</main>
+</body>
+</html>

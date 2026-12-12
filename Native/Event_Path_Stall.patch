@@ -1,0 +1,537 @@
+From 8201e1c367cad7a7dddebc75d79c35efc062840d Mon Sep 17 00:00:00 2001
+From: PurpleIndustriesAI
+ <329276754+PurpleIndustriesAI@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:58:21 -0800
+Subject: [PATCH] fix(perf): keep per event secret scrub and assignment
+ progress small
+
+coordinator.progress and held ran for every runtime event and read, parsed
+and copied every live assignment (readAssignment > structuredClone), so each
+event cost as much as all open work. They now read only the event thread's
+live rows through its index.
+
+HeldSecrets rebuilt the vault value list on every scrub, which redactSecrets
+runs for every string of every event. VaultStore now keeps one frozen list
+per bot until its data changes, and the scrubber rebuilds its masks only when
+that list or the filled passwords change. An unreadable vault is retried at
+most once a second on the masking path; reads that hand a value out still
+read at once, so every handed out value stays masked.
+---
+ scripts/bench-secret-scrub.ts            | 216 +++++++++++++++++++++++
+ server/redact.test.ts                    |   2 +-
+ server/runtime-coordinator-reads.test.ts |  15 ++
+ server/runtime-coordinator.ts            |  10 +-
+ server/vault-store.test.ts               |  83 +++++++++
+ server/vault-store.ts                    |  64 +++++--
+ 6 files changed, 368 insertions(+), 22 deletions(-)
+ create mode 100644 scripts/bench-secret-scrub.ts
+
+diff --git a/scripts/bench-secret-scrub.ts b/scripts/bench-secret-scrub.ts
+new file mode 100644
+index 0000000..53075cb
+--- /dev/null
++++ b/scripts/bench-secret-scrub.ts
+@@ -0,0 +1,216 @@
++// What the work done for every runtime event costs this server's main thread, on fixtures only: a Vault of fake values
++// in a temporary folder and a temporary runtime.db, never the person's data folder. Every event a driver emits goes
++// through the bus (harness/bus.ts), which writes it to the log scrubbed (redactSecrets: every string in it runs every
++// held-secret scrubber), then to its listeners: one calls coordinator.progress(threadId), another scrubs a tool's
++// output for the bot whose text it is (index.ts). The stall recorded at 21:44:08 on 11 Dec 2026 sampled
++// readAssignment > structuredClone under progress, and secretValuesFor.
++//
++// Per call: scrub = HeldSecrets.scrub for one text; redact = redactSecrets of one event (the bus's log line);
++// progress = coordinator.progress for one thread, with `live` other assignments open in other threads. burst = those
++// three per event for `events` events in one synchronous run, as a batch of driver output arrives, with its CPU
++// profile summarised the way the stall watch summarises one (perf/stall-sample.ts).
++// Usage: node --experimental-strip-types scripts/bench-secret-scrub.ts [--dir <folder>] [--quick]
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { Session } from "node:inspector";
++import { arch, cpus, platform, release, tmpdir } from "node:os";
++import { join } from "node:path";
++import { performance } from "node:perf_hooks";
++
++import { addHeldSecretScrubber, scrubHeldSecrets } from "../shared/redact.ts";
++import { encryptBrowserState } from "../server/browser-sites.ts";
++import { createCoordinator, type Coordinator, type CoordinatorHost } from "../server/coordinator.ts";
++import { summarizeProfile, type CpuProfile } from "../server/perf/stall-sample.ts";
++import { redactSecrets } from "../server/redact.ts";
++import { HeldSecrets, LOGINS_FILE, LOGINS_KEY_FILE, VaultStore } from "../server/vault-store.ts";
++
++const args = process.argv.slice(2);
++const QUICK = args.includes("--quick");
++const BASE = args.includes("--dir") ? args[args.indexOf("--dir") + 1]! : tmpdir();
++const CALLS = QUICK ? 2_000 : 20_000;
++
++const host: CoordinatorHost = {
++  validate: () => undefined, busy: () => true, run: async () => ({ ok: true, text: "" }), report() {}, changed() {}, park() {},
++  names: () => ({ requester: "person", assignee: "bot", person: "person" }), levelOf: () => ({ level: "ask" }), chiefOf: () => false,
++};
++
++const pick = (values: number[], q: number): number => {
++  const sorted = [...values].sort((a, b) => a - b);
++  return Number(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!.toPrecision(3));
++};
++const stats = (values: number[]) => ({ calls: values.length, medianUs: pick(values, 0.5), p95Us: pick(values, 0.95), maxUs: pick(values, 1) });
++
++/** Microseconds per call, each call timed on its own after a warm-up. */
++function timed(run: (i: number) => unknown, calls = CALLS): ReturnType<typeof stats> {
++  for (let i = 0; i < Math.min(500, calls); i++) run(i);
++  const out: number[] = [];
++  for (let i = 0; i < calls; i++) {
++    const at = performance.now();
++    run(i);
++    out.push((performance.now() - at) * 1000);
++  }
++  return stats(out);
++}
++
++// Obvious fakes only.
++const fakeValue = (kind: string, i: number) => `fake-${kind}-${i}-${"x".repeat(12)}&<${i}>`;
++
++/** A Vault file as the store writes it, made in one write: half the values for every bot, half kept to one bot. */
++function fixtureVault(dir: string, logins: number, secrets: number): VaultStore {
++  const key = "ab".repeat(32);
++  const at = 1_797_000_000_000;
++  const file = {
++    version: 1,
++    logins: Array.from({ length: logins }, (_, i) => ({ id: `login-${i}`, host: `site${i}.example.com`, site: "example.com", hosts: [`site${i}.example.com`],
++      exactHost: false, username: `user${i}`, password: fakeValue("pass", i), source: "settings", bots: i % 2 ? "all" : ["bot-a"], createdAt: at, updatedAt: at })),
++    secrets: Array.from({ length: secrets }, (_, i) => ({ id: `secret-${i}`, name: `Fake secret ${i}`, value: fakeValue("secret", i), source: "settings",
++      bots: i % 2 ? "all" : ["bot-b"], createdAt: at, updatedAt: at })),
++  };
++  writeFileSync(join(dir, LOGINS_KEY_FILE), `${key}\n`);
++  writeFileSync(join(dir, LOGINS_FILE), encryptBrowserState(JSON.stringify(file), key));
++  return new VaultStore({ dataDir: dir });
++}
++
++const ID = "3f2b7c1e-9a4d-4e2b-8c6f-1d2e3f4a5b6c";
++const DELTA = "The build finished. ".repeat(10);
++const OUTPUT = `${"total 48\ndrwxr-xr-x  5 user  staff   160 Dec 11 21:44 src\n".repeat(64)}`.slice(0, 4096);
++/** A tool call's end, as a driver emits it: a dozen short strings and an output. */
++const event = (i: number) => ({
++  eventId: `${ID}-${i}`, provider: "claudeAgent", providerInstanceId: "claude-1", threadId: "thread-0", turnId: ID, itemId: `${ID}-item`,
++  createdAt: new Date(1_797_054_248_231 + i).toISOString(), type: "tool.completed", name: "Bash", ok: true, summary: "ls -la",
++  input: { command: "ls -la", description: "List files" }, output: OUTPUT,
++});
++
++/** An event that carries structure rather than one text: a tool's parsed result, 400 small rows, 2,000 short strings.
++ * Every string goes through every held-secret scrubber on its own. */
++const structuredEvent = (i: number) => ({
++  ...event(i), output: undefined,
++  result: Array.from({ length: 400 }, (_, row) => ({ type: "row", id: `r${row}`, name: `item ${row}`, state: row % 2 ? "open" : "done", owner: "me" })),
++});
++
++/** `structured` events are few for a store that is slow per string, or the run takes many minutes. */
++function scrubCosts(store: VaultStore, structured = Math.max(50, CALLS / 40)) {
++  const held = new HeldSecrets(store);
++  const remove = addHeldSecretScrubber((text, botId) => held.scrub(text, botId));
++  try {
++    return {
++      scrubId: timed(() => held.scrub(ID, "bot-a")),
++      scrubDelta: timed(() => held.scrub(DELTA, "bot-a")),
++      scrubOutput: timed(() => held.scrub(OUTPUT, "bot-a")),
++      scrubNoBot: timed(() => held.scrub(DELTA)),
++      redactEvent: timed((i) => redactSecrets(event(i)), Math.max(200, CALLS / 10)),
++      redactStructured: timed((i) => redactSecrets(structuredEvent(i)), structured),
++      structuredProfile: (() => {
++        const events = Math.min(100, structured);
++        const { result: ms, top } = profiled(() => { const at = performance.now(); for (let i = 0; i < events; i++) redactSecrets(structuredEvent(i)); return performance.now() - at; });
++        return { events, blockMs: Number(ms.toFixed(1)), top: top.slice(0, 6) };
++      })(),
++    };
++  } finally { remove(); }
++}
++
++function fixtureCoordinator(dir: string, live: number, briefChars: number) {
++  let now = 1_000;
++  const coordinator = createCoordinator({ dataDir: dir, host, now: () => now, log: () => {} });
++  const brief = "Pull the numbers for the quarter and say what changed. ".repeat(Math.ceil(briefChars / 56)).slice(0, briefChars);
++  for (let i = 0; i < live; i++) {
++    now += 10;
++    coordinator.beginTurn({ id: `turn-${i}`, address: { botId: `bot-${i % 7}`, threadId: `thread-${i}` }, brief, level: "ask" });
++  }
++  return coordinator;
++}
++
++/** The coordinator's close() leaves its database open (the runtime only stops ticking); the folder cannot go on Windows. */
++function closeAll(coordinator: Coordinator): void {
++  coordinator.close();
++  (coordinator as unknown as { store: { close(): void } }).store.close();
++}
++
++const note = (line: string) => process.stderr.write(`${new Date().toISOString().slice(11, 19)} ${line}\n`);
++
++function profiled<T>(run: () => T): { result: T; top: Array<{ at: string; samples: number }>; stack: string[] } {
++  const session = new Session();
++  session.connect();
++  let profile: CpuProfile | undefined;
++  session.post("Profiler.enable");
++  session.post("Profiler.setSamplingInterval", { interval: 1000 });
++  session.post("Profiler.start");
++  const result = run();
++  session.post("Profiler.stop", (error, answer) => { if (!error) profile = (answer as { profile: CpuProfile }).profile; });
++  session.disconnect();
++  const summary = profile ? summarizeProfile(profile, process.cwd()) : { top: [], stack: [] };
++  return { result, ...summary };
++}
++
++/** The three per-event costs for `events` events in one synchronous run: what the main thread does for a batch. */
++function burst(store: VaultStore, live: number, events: number) {
++  const dir = mkdtempSync(join(BASE, "omb-bench-runtime-"));
++  const coordinator = fixtureCoordinator(dir, live, 1_500);
++  const held = new HeldSecrets(store);
++  const remove = addHeldSecretScrubber((text, botId) => held.scrub(text, botId));
++  try {
++    const run = () => {
++      const at = performance.now();
++      for (let i = 0; i < events; i++) {
++        const e = event(i);
++        redactSecrets(e);
++        coordinator.progress(`thread-${i % Math.max(1, live)}`);
++        scrubHeldSecrets(e.output, "bot-a");
++      }
++      return performance.now() - at;
++    };
++    run();
++    const { result: blockMs, top, stack } = profiled(run);
++    return { live, events, blockMs: Number(blockMs.toFixed(1)), perEventUs: Number(((blockMs * 1000) / events).toPrecision(3)), top: top.slice(0, 6), stack: stack.slice(-6) };
++  } finally {
++    remove();
++    closeAll(coordinator);
++    rmSync(dir, { recursive: true, force: true });
++  }
++}
++
++function progressCosts(live: number) {
++  const dir = mkdtempSync(join(BASE, "omb-bench-runtime-"));
++  const coordinator = fixtureCoordinator(dir, live, 1_500);
++  try {
++    return { live, progress: timed((i) => coordinator.progress(`thread-${i % Math.max(1, live)}`), Math.max(200, CALLS / 20)) };
++  } finally {
++    closeAll(coordinator);
++    rmSync(dir, { recursive: true, force: true });
++  }
++}
++
++const results: Record<string, unknown> = {
++  machine: { platform: platform(), release: release(), arch: arch(), cpus: cpus().length, node: process.version }, base: BASE,
++};
++const vaults: Record<string, unknown> = {};
++const stores: VaultStore[] = [];
++for (const [name, logins, secrets] of [["live-size", 2, 0], ["medium", 25, 25], ["large", 250, 250]] as const) {
++  const dir = mkdtempSync(join(BASE, "omb-bench-vault-"));
++  try {
++    note(`vault ${name}`);
++    const store = fixtureVault(dir, logins, secrets);
++    stores.push(store);
++    vaults[name] = { logins, secrets, ...scrubCosts(store) };
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++}
++results.vaults = vaults;
++
++{
++  // A file that exists but cannot be opened (its key does not fit): the store tries it again on every read.
++  const dir = mkdtempSync(join(BASE, "omb-bench-vault-"));
++  const warn = console.warn;
++  console.warn = () => {};
++  try {
++    note("vault unreadable");
++    fixtureVault(dir, 2, 0);
++    writeFileSync(join(dir, LOGINS_KEY_FILE), `${"0".repeat(64)}\n`);
++    const store = new VaultStore({ dataDir: dir });
++    results.unreadable = { logins: 2, ...scrubCosts(store, 5) };
++  } finally { console.warn = warn; rmSync(dir, { recursive: true, force: true }); }
++}
++
++note("progress");
++results.progress = [10, 50, 200].map(progressCosts);
++note("burst");
++results.burst = [burst(stores[0]!, 50, QUICK ? 500 : 2_000), burst(stores[0]!, 200, QUICK ? 200 : 1_000)];
++console.log(JSON.stringify(results, null, 1));
+diff --git a/server/redact.test.ts b/server/redact.test.ts
+index a2f8f90..193298d 100644
+--- a/server/redact.test.ts
++++ b/server/redact.test.ts
+@@ -326,7 +326,7 @@ describe("redactSecretsInText", () => {
+ 
+ describe("scrubHeldSecrets", () => {
+   it("masks a value one bot filled for the bots that share its browser", () => {
+-    const held = new HeldSecrets({ version: 0, secretValuesFor: () => [] });
++    const held = new HeldSecrets({ secretValuesFor: () => [] });
+     // Bot A filled a login kept to it alone; bot B signs in through the same browser and reads that page.
+     held.remember("hunter2-orchard", "password", ["bot-a"]);
+     held.remember("424242", "code", ["bot-a"]);
+diff --git a/server/runtime-coordinator-reads.test.ts b/server/runtime-coordinator-reads.test.ts
+index c5c4a6e..af99f25 100644
+--- a/server/runtime-coordinator-reads.test.ts
++++ b/server/runtime-coordinator-reads.test.ts
+@@ -101,6 +101,21 @@ describe("the reads a finished turn makes", () => {
+     } finally { db.close(); }
+   });
+ 
++  it("reads only the thread's own live rows on progress and held, which run for every runtime event", () => {
++    const c = seeded();
++    for (let i = 0; i < 20; i++) c.beginTurn({ id: `other-${i}`, address: { botId: "d", threadId: `thread-other-${i}` }, brief: "open elsewhere", level: "ask" });
++    const own = c.inThread("thread-b", { open: true });
++    expect(own.length).toBeGreaterThan(0);
++    for (const { reads } of [watching(() => c.progress("thread-b")), watching(() => c.held("thread-b", "waiting on the browser"))]) {
++      const lists = reads.filter(read => !/WHERE id = \?/.test(read.sql));
++      expect(lists.length).toBeGreaterThan(0);
++      for (const read of lists) {
++        expect(read.sql).toMatch(/WHERE .*assignee_thread_id = \?/);
++        expect(read.rows).toBeLessThanOrEqual(own.length);
++      }
++    }
++  });
++
+   it("no server code reads every assignment through the coordinator", () => {
+     const root = new URL("./", import.meta.url);
+     const offenders = (readdirSync(root, { recursive: true }) as string[])
+diff --git a/server/runtime-coordinator.ts b/server/runtime-coordinator.ts
+index 71e00f7..783903f 100644
+--- a/server/runtime-coordinator.ts
++++ b/server/runtime-coordinator.ts
+@@ -647,12 +647,18 @@ export class RuntimeCoordinator implements Coordinator {
+ 
+   progress(threadId: string): void {
+     this.ready();
+-    for (const n of this.live()) if (n.status === "running" && n.assignee.destination.threadId === threadId) this.runtime.progress(n.id);
++    for (const n of this.runningRowsIn(threadId)) this.runtime.progress(n.id);
+   }
+ 
+   held(threadId: string, why: string): void {
+     this.ready();
+-    for (const n of this.live()) if (n.status === "running" && n.assignee.destination.threadId === threadId) this.runtime.held(n.id, why);
++    for (const n of this.runningRowsIn(threadId)) this.runtime.held(n.id, why);
++  }
++
++  /** Called for every runtime event, so it reads only this thread's live rows through the thread index. */
++  private runningRowsIn(threadId: string): Assignment[] {
++    return this.store.all({ nonTerminal: true, assigneeThreadId: threadId })
++      .filter(n => n.status === "running" && n.assignee.destination.threadId === threadId);
+   }
+ 
+   answer(threadId: string, text: string): boolean {
+diff --git a/server/vault-store.test.ts b/server/vault-store.test.ts
+index 68df264..cc07148 100644
+--- a/server/vault-store.test.ts
++++ b/server/vault-store.test.ts
+@@ -541,6 +541,89 @@ describe("the held-secret scrubber", () => {
+     } finally { remove(); }
+     expect(redactSecretsInText("My password is fake-hunter2, enjoy.")).toBe("My password is fake-hunter2, enjoy.");
+   });
++
++  it("keeps one value list per bot until a save changes it, so a text costs no rebuild", () => {
++    const store = new VaultStore({ dataDir: dir });
++    store.create({ ...at("example.com"), username: "alice", password: "fake-kept-pass", source: "settings", bots: ["bot-a"] });
++    const first = store.secretValuesFor("bot-a");
++    expect(store.secretValuesFor("bot-a")).toBe(first);
++    expect(Object.isFrozen(first)).toBe(true);
++    expect(store.secretValuesFor("bot-b")).not.toContain("fake-kept-pass");
++
++    const saved = store.saveSecret({ name: "Fake key", value: "fake-new-secret", source: "settings", bots: "all" });
++    const after = store.secretValuesFor("bot-a");
++    expect(after).not.toBe(first);
++    expect(after).toEqual(expect.arrayContaining(["fake-kept-pass", "fake-new-secret"]));
++    store.updateSecret(saved.id, { bots: ["bot-b"] });
++    expect(store.secretValuesFor("bot-a")).not.toContain("fake-new-secret");
++    expect(store.secretValuesFor("bot-b")).toContain("fake-new-secret");
++    store.removeSecret(saved.id);
++    expect(store.secretValuesFor()).not.toContain("fake-new-secret");
++  });
++
++  it("builds a bot's masks once, and again only when the store hands back another list or a password is filled", () => {
++    let walks = 0;
++    // Counts every walk of the list: a scrub that rebuilt its masks would walk it again.
++    const counted = (values: string[]): readonly string[] => new Proxy(Object.freeze(values), {
++      get: (target, prop, receiver) => { if (prop === Symbol.iterator) walks++; return Reflect.get(target, prop, receiver); },
++    });
++    let current = counted(["fake-counted-pass"]);
++    const held = new HeldSecrets({ secretValuesFor: () => current });
++    for (let i = 0; i < 100; i++) expect(held.scrub(`x fake-counted-pass y ${i}`, "bot-a")).toBe(`x ${HELD_SECRET_MASK} y ${i}`);
++    expect(walks).toBe(1);
++
++    held.remember("fake-filled-later", "password");
++    expect(held.scrub("fake-filled-later", "bot-a")).toBe(HELD_SECRET_MASK);
++    expect(walks).toBe(2);
++
++    current = counted(["fake-replaced-pass"]);
++    expect(held.scrub("x fake-counted-pass y fake-replaced-pass", "bot-a")).toBe(`x fake-counted-pass y ${HELD_SECRET_MASK}`);
++    expect(walks).toBe(3);
++  });
++
++  it("tries a file it could not open again at most once a second while masking", () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
++    try {
++      new VaultStore({ dataDir: dir }).create({ ...at("example.com"), username: "a", password: "fake-repaired-pass", source: "card", bots: "all" });
++      const rightKey = readFileSync(join(dir, LOGINS_KEY_FILE));
++      writeFileSync(join(dir, LOGINS_KEY_FILE), `${"0".repeat(64)}\n`);
++      const held = new HeldSecrets(new VaultStore({ dataDir: dir }));
++      expect(held.scrub("x fake-repaired-pass y")).toBe("x fake-repaired-pass y");
++
++      writeFileSync(join(dir, LOGINS_KEY_FILE), rightKey);
++      // Nothing has read the repaired file to hand a value out, so the masking path keeps its failed read a while.
++      clock.mockReturnValue(1_900);
++      expect(held.scrub("x fake-repaired-pass y")).toBe("x fake-repaired-pass y");
++      clock.mockReturnValue(2_000);
++      expect(held.scrub("x fake-repaired-pass y")).toBe(`x ${HELD_SECRET_MASK} y`);
++    } finally {
++      clock.mockRestore();
++      warn.mockRestore();
++    }
++  });
++
++  it("masks a repaired file's values as soon as anything reads them to hand out", () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
++    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
++    try {
++      new VaultStore({ dataDir: dir }).create({ ...at("example.com"), username: "a", password: "fake-handed-pass", source: "card", bots: "all" });
++      const rightKey = readFileSync(join(dir, LOGINS_KEY_FILE));
++      writeFileSync(join(dir, LOGINS_KEY_FILE), `${"0".repeat(64)}\n`);
++      const store = new VaultStore({ dataDir: dir });
++      const held = new HeldSecrets(store);
++      expect(held.scrub("x fake-handed-pass y")).toBe("x fake-handed-pass y");
++
++      writeFileSync(join(dir, LOGINS_KEY_FILE), rightKey);
++      clock.mockReturnValue(1_001);
++      expect(store.usableFor("example.com", "bot-a").map((login) => login.password)).toEqual(["fake-handed-pass"]);
++      expect(held.scrub("x fake-handed-pass y", "bot-a")).toBe(`x ${HELD_SECRET_MASK} y`);
++      expect(held.scrub("x fake-handed-pass y")).toBe(`x ${HELD_SECRET_MASK} y`);
++    } finally {
++      clock.mockRestore();
++      warn.mockRestore();
++    }
++  });
+ });
+ 
+ describe("a pasted GitHub token", () => {
+diff --git a/server/vault-store.ts b/server/vault-store.ts
+index fee66ec..f9a04d3 100644
+--- a/server/vault-store.ts
++++ b/server/vault-store.ts
+@@ -195,6 +195,10 @@ export class VaultStore {
+   private unreadableWarned = false;
+   /** The file that exists but could not be opened, so a save refuses rather than writing over it. */
+   private unreadable: string | null = null;
++  /** The last read of a file that could not be opened, for the masking path until it tries again. */
++  private failedRead: { at: number; data: StoreFile } | null = null;
++  /** Each bot's values for the data they came from: the same frozen list until that data changes. */
++  private valuesMemo: { data: StoreFile; byBot: Map<string, readonly string[]> } | null = null;
+   version = 0;
+ 
+   /** `secretChanged`: a saved secret's value or who may use it changed, or it is gone. */
+@@ -240,7 +244,11 @@ export class VaultStore {
+     const members = this.readMembers();
+     if (members.length) data = { ...data, secrets: [...data.secrets ?? [], ...members] };
+     // A file that could not be opened is read again next time, so a repaired or moved-aside one is picked up without a restart.
+-    if (this.unreadable) return data;
++    if (this.unreadable) {
++      this.failedRead = { at: performance.now(), data };
++      return data;
++    }
++    this.failedRead = null;
+     this.cache = data;
+     this.version++;
+     return data;
+@@ -588,21 +596,37 @@ export class VaultStore {
+   }
+ 
+   /** The values that may appear in `botId`'s text: its scoped logins and secrets, plus the account-wide provider
+-   * credentials. Without a bot id, every saved value. */
+-  secretValuesFor(botId?: string): string[] {
+-    const data = this.read();
+-    return [
++   * credentials. Without a bot id, every saved value. The same frozen list until the store's data changes. */
++  secretValuesFor(botId?: string): readonly string[] {
++    const data = this.readForMasking();
++    if (this.valuesMemo?.data !== data) this.valuesMemo = { data, byBot: new Map() };
++    const key = botId ?? "";
++    const kept = this.valuesMemo.byBot.get(key);
++    if (kept) return kept;
++    const values = Object.freeze([
+       ...Object.values(data.github ?? {}).map((saved) => saved.token),
+       ...data.logins.filter((login) => visibleTo(login.bots, botId)).flatMap((login) => [login.password, ...(login.totp ? [login.totp.secret] : [])]),
+       ...(data.onePassword ? [data.onePassword.token] : []),
+       ...(data.bitwarden ? [data.bitwarden.clientSecret, data.bitwarden.password] : []),
+       ...(data.bitwardenSecrets ? [data.bitwardenSecrets.accessToken] : []),
+       ...(data.secrets ?? []).filter((secret) => visibleTo(secret.bots, botId)).map((secret) => secret.value),
+-    ];
++    ]);
++    if (this.valuesMemo.byBot.size >= VALUES_MEMO_LIMIT) this.valuesMemo.byBot.delete(this.valuesMemo.byBot.keys().next().value!);
++    this.valuesMemo.byBot.set(key, values);
++    return values;
++  }
++
++  /** Security: a value is handed out only by a read that succeeded, which sets the cache this path reads first, so
++   * waiting to retry an unreadable file here never leaves a handed-out value unmasked. */
++  private readForMasking(): StoreFile {
++    if (this.cache) return this.cache;
++    const age = this.failedRead ? performance.now() - this.failedRead.at : -1;
++    if (this.failedRead && age >= 0 && age < UNREADABLE_RETRY_MS) return this.failedRead.data;
++    return this.read();
+   }
+ 
+   /** Every saved value, for tests and callers that have no bot id. */
+-  secretValues(): string[] {
++  secretValues(): readonly string[] {
+     return this.secretValuesFor();
+   }
+ }
+@@ -615,6 +639,9 @@ const MIN_SECRET = 4;
+ const CODE_MEMORY_MS = 5 * 60_000;
+ const FILLED_LIMIT = 500;
+ const FORMS_CACHE_LIMIT = 32;
++const VALUES_MEMO_LIMIT = 64;
++/** Masking runs on every string of every event, and each try of an unreadable file reads, decrypts and parses it. */
++const UNREADABLE_RETRY_MS = 1_000;
+ 
+ function htmlEscaped(value: string): string {
+   return value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;").replace(/'/gu, "&#39;");
+@@ -642,12 +669,12 @@ const widen = (bots: LoginBots | undefined, more: LoginBots): LoginBots => bots
+ export class HeldSecrets {
+   private readonly filled = new Map<string, LoginBots>();
+   private readonly codes = new Map<string, { until: number; bots: LoginBots }>();
+-  private readonly forms = new Map<string, { forms: string[]; builtFor: number; builtFilled: number }>();
++  private readonly forms = new Map<string, { forms: string[]; values: readonly string[]; builtFilled: number }>();
+   private filledVersion = 0;
+-  private readonly stored: { version: number; secretValuesFor(botId?: string): string[] };
++  private readonly stored: { secretValuesFor(botId?: string): readonly string[] };
+   private readonly now: () => number;
+ 
+-  constructor(stored: { version: number; secretValuesFor(botId?: string): string[] }, now: () => number = Date.now) {
++  constructor(stored: { secretValuesFor(botId?: string): readonly string[] }, now: () => number = Date.now) {
+     this.stored = stored;
+     this.now = now;
+   }
+@@ -672,19 +699,18 @@ export class HeldSecrets {
+     this.filledVersion++;
+   }
+ 
++  /** Rebuilt only when the store hands back another list or a password was filled since. */
+   private currentForms(botId: string | undefined): string[] {
+-    // Reading the store may load it, which bumps its version: read first.
+     const values = this.stored.secretValuesFor(botId);
+-    const filled = [...this.filled].filter(([, bots]) => visibleTo(bots, botId)).map(([value]) => value);
+     const key = botId ?? "";
+     const cached = this.forms.get(key);
+-    if (!cached || cached.builtFor !== this.stored.version || cached.builtFilled !== this.filledVersion) {
+-      const all = new Set([...values, ...filled].flatMap(secretForms));
+-      // Longest first, so a password that contains another is masked whole.
+-      if (!this.forms.has(key) && this.forms.size >= FORMS_CACHE_LIMIT) this.forms.delete(this.forms.keys().next().value!);
+-      this.forms.set(key, { forms: [...all].sort((a, b) => b.length - a.length), builtFor: this.stored.version, builtFilled: this.filledVersion });
+-    }
+-    return this.forms.get(key)!.forms;
++    if (cached && cached.values === values && cached.builtFilled === this.filledVersion) return cached.forms;
++    const filled = [...this.filled].filter(([, bots]) => visibleTo(bots, botId)).map(([value]) => value);
++    // Longest first, so a password that contains another is masked whole.
++    const forms = [...new Set([...values, ...filled].flatMap(secretForms))].sort((a, b) => b.length - a.length);
++    if (!cached && this.forms.size >= FORMS_CACHE_LIMIT) this.forms.delete(this.forms.keys().next().value!);
++    this.forms.set(key, { forms, values, builtFilled: this.filledVersion });
++    return forms;
+   }
+ 
+   scrub(text: string, botId?: string): string {
+-- 
+2.56.0.windows.3
+

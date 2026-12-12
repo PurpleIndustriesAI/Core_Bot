@@ -1,0 +1,1188 @@
+diff --git a/electron/folder-lock.mjs b/electron/folder-lock.mjs
+new file mode 100644
+index 0000000..96fdd2e
+--- /dev/null
++++ b/electron/folder-lock.mjs
+@@ -0,0 +1,113 @@
++// Settings → Privacy → Security: "Lock Core Bot's folders to this Windows account".
++//
++// On Windows every folder inherits its access list from the drive above it, and on most drives that lets every signed
++// in account change it (Authenticated Users: Modify). Locked, the folders Core Bot keeps its workspace, its window
++// profile and its program in get an access list of their own: this Windows account, SYSTEM and Administrators, so other
++// accounts on the computer (and sandboxes that run as them) can neither read the workspace nor change the program that
++// runs as this person. Unlocked, each folder takes its parent's access again, exactly as before.
++//
++// Security: icacls only ever runs on the folders main names here, never a drive root, the home folder itself or the
++// Windows folder; its arguments are a fixed list (no shell). The page reaches it only from its own Settings switch
++// (preload asks for a real click), and only on this computer's own page (main's guard).
++import { execFile } from "node:child_process";
++import os from "node:os";
++import path from "node:path";
++
++const SYSTEM = "*S-1-5-18";
++const ADMINISTRATORS = "*S-1-5-32-544";
++const ICACLS_TIMEOUT_MS = 10 * 60_000;
++const FULL = "(OI)(CI)F";
++
++/** This Windows account, the way icacls names it: COMPUTER\name or DOMAIN\name. */
++export function currentAccount(env = process.env, user = os.userInfo().username) {
++  const name = env.USERNAME || user;
++  return env.USERDOMAIN ? `${env.USERDOMAIN}\\${name}` : name;
++}
++
++/** A folder this switch may change: absolute, and never a drive root, the home folder itself or inside Windows. */
++export function lockableFolder(folder, { home = os.homedir(), windir = process.env.WINDIR || "C:\\Windows" } = {}) {
++  if (typeof folder !== "string" || !path.win32.isAbsolute(folder)) return false;
++  const resolved = path.win32.resolve(folder).replace(/\\+$/, "");
++  const lower = resolved.toLowerCase();
++  const root = path.win32.parse(path.win32.resolve(folder)).root.replace(/\\+$/, "").toLowerCase();
++  const win = path.win32.resolve(windir).toLowerCase();
++  if (lower === root || lower === path.win32.resolve(home).toLowerCase()) return false;
++  return lower !== win && !lower.startsWith(`${win}\\`);
++}
++
++/**
++ * icacls's own listing of one folder: locked when nothing in it is inherited, this account has an entry of its own,
++ * and there are no more entries than the three the lock writes. Inherited entries print "(I)" in every language.
++ */
++export function lockedFromListing(listing, account) {
++  const entries = String(listing).split(/\r?\n/).filter(line => /:\([A-Z(),]+\)/.test(line));
++  if (entries.length === 0 || entries.some(line => line.includes("(I)"))) return false;
++  const own = account.toLowerCase();
++  return entries.length <= 3 && entries.some(line => line.toLowerCase().includes(`${own}:(`));
++}
++
++/** The arguments for one folder: locking resets the folder first, so no older entry of its own survives the lock. */
++export function icaclsSteps(folder, on, account) {
++  const reset = [folder, "/reset", "/Q"];
++  return on
++    ? [reset, [folder, "/inheritance:r", "/grant:r", `${account}:${FULL}`, `${SYSTEM}:${FULL}`, `${ADMINISTRATORS}:${FULL}`, "/Q"]]
++    : [reset];
++}
++
++/** Runs icacls with a fixed argument list, no window and no shell; resolves with what it printed. */
++export function runIcacls(args) {
++  return new Promise((resolve, reject) => {
++    execFile("icacls.exe", args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, encoding: "utf8", maxBuffer: 1 << 20 },
++      (error, stdout, stderr) => (error ? reject(new Error(String(stderr || stdout || error.message).trim())) : resolve(stdout)));
++  });
++}
++
++/**
++ * `folders()`: [{ id, path }] the switch covers (ids "data", "profile", "program"). `state()` reads each folder's own
++ * listing; `set(on)` locks or unlocks every folder in turn and then reads them again, so a folder that could not be
++ * changed shows as it really is.
++ */
++export function createFolderLock({ folders, platform = process.platform, run = runIcacls, account = currentAccount(), lockable = lockableFolder }) {
++  const covered = () => {
++    const seen = new Set();
++    return folders().filter(folder => {
++      const key = typeof folder?.path === "string" ? path.win32.resolve(folder.path).toLowerCase() : "";
++      if (!key || seen.has(key) || !lockable(folder.path)) return false;
++      seen.add(key);
++      return true;
++    });
++  };
++  let working = Promise.resolve();
++  async function read() {
++    if (platform !== "win32") return { available: false, on: false, folders: [] };
++    const items = [];
++    for (const folder of covered()) {
++      let locked = false;
++      try { locked = lockedFromListing(await run([folder.path]), account); } catch {}
++      items.push({ id: folder.id, path: folder.path, locked });
++    }
++    return { available: items.length > 0, on: items.length > 0 && items.every(item => item.locked), folders: items };
++  }
++  async function change(on) {
++    if (platform !== "win32") return read();
++    const failed = [];
++    for (const folder of covered()) {
++      try {
++        for (const args of icaclsSteps(folder.path, on, account)) await run(args);
++      } catch {
++        failed.push(folder.id);
++      }
++    }
++    return { ...(await read()), ...(failed.length ? { failed } : {}) };
++  }
++  return {
++    state: () => (working = working.then(read, read)),
++    set: on => (working = working.then(() => change(on === true), () => change(on === true))),
++  };
++}
++
++/** Settings' switch, on this computer's own page only (`guard`). */
++export function installFolderLock({ ipcMain, guard, lock }) {
++  ipcMain.handle("folder-lock:state", guard("folder-lock:state", () => lock.state()));
++  ipcMain.handle("folder-lock:set", guard("folder-lock:set", (_event, on) => lock.set(on === true)));
++}
+diff --git a/electron/folder-lock.node-test.mjs b/electron/folder-lock.node-test.mjs
+new file mode 100644
+index 0000000..0067804
+--- /dev/null
++++ b/electron/folder-lock.node-test.mjs
+@@ -0,0 +1,109 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { createFolderLock, currentAccount, icaclsSteps, installFolderLock, lockableFolder, lockedFromListing } from "./folder-lock.mjs";
++
++const ACCOUNT = "PC\\owner";
++const OPEN = [
++  "V:\\Core_Bot_Trial_Data NT AUTHORITY\\Authenticated Users:(I)(OI)(CI)(M)",
++  "                       NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)",
++  "                       BUILTIN\\Users:(I)(OI)(CI)(RX)",
++  "",
++  "Successfully processed 1 files; Failed processing 0 files",
++].join("\r\n");
++const LOCKED = [
++  "V:\\Core_Bot_Trial_Data PC\\owner:(OI)(CI)(F)",
++  "                       NT AUTHORITY\\SYSTEM:(OI)(CI)(F)",
++  "                       BUILTIN\\Administrators:(OI)(CI)(F)",
++  "",
++  "Successfully processed 1 files; Failed processing 0 files",
++].join("\r\n");
++
++test("names this account the way icacls does", () => {
++  assert.equal(currentAccount({ USERNAME: "owner", USERDOMAIN: "PC" }), "PC\\owner");
++  assert.equal(currentAccount({}, "solo"), "solo");
++});
++
++test("never touches a drive root, the home folder or Windows", () => {
++  const where = { home: "C:\\Users\\owner", windir: "C:\\Windows" };
++  assert.equal(lockableFolder("V:\\", where), false);
++  assert.equal(lockableFolder("V:", where), false);
++  assert.equal(lockableFolder("C:\\Users\\owner", where), false);
++  assert.equal(lockableFolder("C:\\Users\\owner\\", where), false);
++  assert.equal(lockableFolder("C:\\Windows\\System32", where), false);
++  assert.equal(lockableFolder("relative\\folder", where), false);
++  assert.equal(lockableFolder(42, where), false);
++  assert.equal(lockableFolder("V:\\Core_Bot_Trial_Data", where), true);
++  assert.equal(lockableFolder("C:\\Users\\owner\\.openmausbot", where), true);
++});
++
++test("reads locked only when nothing is inherited and only the three entries remain", () => {
++  assert.equal(lockedFromListing(OPEN, ACCOUNT), false);
++  assert.equal(lockedFromListing(LOCKED, ACCOUNT), true);
++  assert.equal(lockedFromListing(LOCKED, "PC\\someone"), false, "another account's lock is not this account's");
++  assert.equal(lockedFromListing(`${LOCKED}\r\n                       BUILTIN\\Users:(OI)(CI)(RX)`, ACCOUNT), false);
++  assert.equal(lockedFromListing("", ACCOUNT), false);
++});
++
++test("locks with a reset first and unlocks with a reset alone, as fixed argument lists", () => {
++  assert.deepEqual(icaclsSteps("V:\\Data", true, ACCOUNT), [
++    ["V:\\Data", "/reset", "/Q"],
++    ["V:\\Data", "/inheritance:r", "/grant:r", "PC\\owner:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"],
++  ]);
++  assert.deepEqual(icaclsSteps("V:\\Data", false, ACCOUNT), [["V:\\Data", "/reset", "/Q"]]);
++});
++
++function fakeIcacls() {
++  const locked = new Set(), calls = [];
++  const run = async (args) => {
++    calls.push(args);
++    const [folder, step] = args;
++    if (folder.includes("Denied") && step) throw new Error("Access is denied.");
++    if (step === "/reset") locked.delete(folder);
++    else if (step === "/inheritance:r") locked.add(folder);
++    return locked.has(folder) ? LOCKED : OPEN;
++  };
++  return { run, calls, locked };
++}
++
++test("locks and unlocks every covered folder, once each, and reads them back", async () => {
++  const icacls = fakeIcacls();
++  const lock = createFolderLock({
++    platform: "win32", run: icacls.run, account: ACCOUNT, lockable: folder => folder !== "V:\\",
++    folders: () => [{ id: "data", path: "V:\\Data" }, { id: "profile", path: "V:\\Profile" }, { id: "dup", path: "v:\\data" }, { id: "root", path: "V:\\" }],
++  });
++  assert.deepEqual(await lock.state(), { available: true, on: false, folders: [{ id: "data", path: "V:\\Data", locked: false }, { id: "profile", path: "V:\\Profile", locked: false }] });
++  const on = await lock.set(true);
++  assert.equal(on.on, true);
++  assert.deepEqual([...icacls.locked].sort(), ["V:\\Data", "V:\\Profile"]);
++  assert.equal(icacls.calls.some(args => args[0] === "V:\\"), false, "the drive root is never passed to icacls");
++  const off = await lock.set("yes");
++  assert.equal(off.on, false, "only a real true locks");
++  assert.equal(icacls.locked.size, 0);
++});
++
++test("a folder that cannot be changed is reported, and shown as it really is", async () => {
++  const icacls = fakeIcacls();
++  const lock = createFolderLock({ platform: "win32", run: icacls.run, account: ACCOUNT, lockable: () => true,
++    folders: () => [{ id: "data", path: "V:\\Data" }, { id: "program", path: "C:\\Program Files\\Denied" }] });
++  const after = await lock.set(true);
++  assert.deepEqual(after.failed, ["program"]);
++  assert.equal(after.on, false);
++  assert.deepEqual(after.folders.map(folder => folder.locked), [true, false]);
++});
++
++test("offers nothing off Windows", async () => {
++  const lock = createFolderLock({ platform: "darwin", run: async () => { throw new Error("never"); }, folders: () => [{ id: "data", path: "/x" }] });
++  assert.deepEqual(await lock.state(), { available: false, on: false, folders: [] });
++  assert.deepEqual(await lock.set(true), { available: false, on: false, folders: [] });
++});
++
++test("registers both channels behind the guard", async () => {
++  const handlers = new Map(), guarded = [];
++  const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) };
++  const guard = (channel, handler) => { guarded.push(channel); return handler; };
++  const lock = { state: async () => "state", set: async (on) => `set:${on}` };
++  installFolderLock({ ipcMain, guard, lock });
++  assert.deepEqual(guarded, ["folder-lock:state", "folder-lock:set"]);
++  assert.equal(await handlers.get("folder-lock:set")({}, "true"), "set:false");
++  assert.equal(await handlers.get("folder-lock:set")({}, true), "set:true");
++});
+diff --git a/electron/main.mjs b/electron/main.mjs
+index 16b1808..32f572d 100644
+--- a/electron/main.mjs
++++ b/electron/main.mjs
+@@ -105,7 +105,7 @@ import { createDesktopIncludedX } from "./included-x.mjs"; import { createDeskto
+ import { cloudPageSenderAllowed, cloudPlanDisk, cloudUnreachableText, createCloudPowerGate, isCloudHomeEntry, myCloudOrigin, rememberedCloudHome, savedCloudHomeOrigin, signInCloudSession, withCloudHome } from "./cloud-home.mjs";
+ import { installCloudFiles } from "./cloud-sync-main.mjs";
+ import { createCloudEntry } from "./cloud-entry.mjs"; import { installTeamJoin } from "./team-join-main.mjs";
+-import { createLendingTarget } from "./lending-target.mjs"; import { createOpenAtLogin, HIDDEN_ARG, installOpenAtLogin } from "./open-at-login.mjs";
++import { createLendingTarget } from "./lending-target.mjs"; import { createOpenAtLogin, HIDDEN_ARG, installOpenAtLogin } from "./open-at-login.mjs"; import { createFolderLock, installFolderLock } from "./folder-lock.mjs";
+ import { cleanWorkspaceDir, createCleanWorkspace, profilesDir } from "./clean-workspace.mjs"; import { createLocalProfiles, createProfileRegistry } from "./local-profiles.mjs"; import { createPlaceSwitch } from "./place-switch.mjs"; import { installOneHome } from "./one-home-main.mjs"; import { handSaved, installOwnHome } from "./own-home-main.mjs"; import { createNewBotThere, installNewBotThere } from "./new-bot-there.mjs"; import { reopenSavedServer, reopenSavedServerAtLaunch, serverOpens } from "./saved-server.mjs"; import { installTwoPlacesMain } from "./two-places-main.mjs";
+ import { askForMicrophone, openPrivacySettings } from "./privacy-settings.mjs";
+ import { createHomeWindow, installHomeWindowIpc, HOME_SCREEN_PATH } from "./home-window.mjs"; import { createLocalSignInRepair } from "./local-sign-in-repair.mjs";
+@@ -1454,6 +1454,10 @@ function reconnectCloud(origin) {
+   return signInCloudSession({ origin, mine: other ? origin : myCloud(), pair: () => ensureCloudAccount().pairHome(other?.id ?? null), fetch: (...args) => session.defaultSession.fetch(...args) });
+ }
+ const loginItem = createOpenAtLogin({ app, file: path.join(app.getPath("userData"), "open-at-login.json"), home: os.homedir() });
++// Settings → Privacy and security: lock the workspace, the window profile and (packaged) the program folder to this account.
++const folderLock = createFolderLock({ folders: () => [{ id: "data", path: desktopDataDir() }, { id: "profile", path: app.getPath("userData") },
++  ...(app.isPackaged ? [{ id: "program", path: path.dirname(process.execPath) }] : [])] });
++installFolderLock({ ipcMain, guard: localOnly, lock: folderLock });
+ installOpenAtLogin({ ipcMain, guard: localOrHome, loginItem, changed: refreshApplicationMenu }); const alwaysOnHome = installAlwaysOnHome({ ipcMain, guard: localOnly, loginItem, changed: refreshApplicationMenu, file: path.join(app.getPath("userData"), "always-on-home.json"), blocker: keepAwakeBlocker, isOnBattery: () => powerMonitor.isOnBatteryPower(), updates: unattendedUpdates, lending: () => computerSharing?.lendingSomewhere() === true, log: slog });
+ let hiddenStart = false;
+ 
+diff --git a/electron/preload.cjs b/electron/preload.cjs
+index a8dd356..ed6c077 100644
+--- a/electron/preload.cjs
++++ b/electron/preload.cjs
+@@ -516,6 +516,12 @@ const bridge = {
+     set: on => on !== true || isLocalPage || navigator.userActivation?.isActive === true
+       ? ipcRenderer.invoke("open-at-login:set", on === true) : Promise.reject(new Error("Turn on the switch to open OpenMausBot at login.")),
+   },
++  /** Settings → Privacy and security: this computer's own page only, and only from a real click on the switch. */
++  folderLock: {
++    state: () => ipcRenderer.invoke("folder-lock:state"),
++    set: on => isLocalPage && navigator.userActivation?.isActive === true
++      ? ipcRenderer.invoke("folder-lock:set", on === true) : Promise.reject(new Error("Use the switch in Settings to lock or unlock the folders.")),
++  },
+   setCredential: (name, value, options) => ipcRenderer.invoke("credential:set", name, value, options),
+   // Saved keys this launch could not read, and "Reset saved keys" (main asks the person first, then restarts).
+   credentialStore: {
+diff --git a/shared/settings-places.ts b/shared/settings-places.ts
+index bc66a18..bdf2bcc 100644
+--- a/shared/settings-places.ts
++++ b/shared/settings-places.ts
+@@ -34,7 +34,7 @@ export const SETTINGS_PLACES = [
+   {"id":"page:app","path":"Settings → This app","words":["this app","updates","update","version","help","about","servers","your computers","environments","diagnostics","logs","tour"]},
+   {"id":"page:general","path":"Settings → General","words":["general","language","typing","send","enter","notifications","sounds","startup","login","talk"],"advanced":true},
+   {"id":"page:appearance","path":"Settings → Appearance","words":["appearance","theme","skin","looks","dark mode","light mode","font","chat width","layout","threads","pins"]},
+-  {"id":"page:privacy","path":"Settings → Privacy","words":["privacy","off the grid","stealth","analytics","usage analytics","usage data","telemetry","tracking","website icons","favicons","@devs","check-in"]},
++  {"id":"page:privacy","path":"Settings → Privacy and security","words":["privacy","security","folder lock","lock folders","permissions","off the grid","stealth","analytics","usage analytics","usage data","telemetry","tracking","website icons","favicons","@devs","check-in"]},
+   {"id":"add-device","path":"Settings → Devices → Add a device","words":["add a device","add device","new device","add a computer","add a server","add a phone","connect a device"]},
+   {"id":"office-network","path":"Settings → Devices → Office network","words":["office network","connector","office","intranet","internal sites"],"only":"a team's or a self-hosted server's Settings, for admins"},
+   {"id":"private-network","path":"Settings → Devices → Private network","words":["tailscale","tailnet","private network","vpn"],"only":"the desktop app, on this computer's own page"},
+@@ -75,7 +75,7 @@ export const SETTINGS_PLACES = [
+   {"id":"saved-steps","path":"Settings → Desktops & browser → Repeat computer tasks without AI","words":["repeat","saved steps","without ai"],"advanced":true},
+   {"id":"vault","path":"Settings → Vault","words":["password","passwords","login","logins","secrets","1password","2fa","totp"]},
+   {"id":"spending","path":"Settings → Spending","words":["spending","cost","costs","tokens","money","usage"]},
+-  {"id":"mausbot-mcp","path":"Settings → AI → Your agents → MausBot MCP","words":["mcp","mausbot mcp","claude code","agent","connector","agents","codex","cursor","chatgpt","grok bot","mcp link","mcp server","hand off","tasks from"],"only":"the desktop app, on this computer's own page"},
++  {"id":"mausbot-mcp","path":"Settings → AI → Your agents → Core Bot MCP","words":["mcp","mausbot mcp","claude code","agent","connector","agents","codex","cursor","chatgpt","grok bot","mcp link","mcp server","hand off","tasks from"],"only":"the desktop app, on this computer's own page"},
+   {"id":"grok-move","path":"Settings → Import & export → Bring things in → Move from Grok Bot","words":["grok","grok bot","move from","import","bring","another app"]},
+   {"id":"ai-apps","path":"Settings → Import & export → Bring things in → From your AI apps","words":["import","bring","skills","mcp","claude code","codex","cursor","gemini","hermes","openclaw"]},
+   {"id":"backup-import","path":"Settings → Import & export → Bring things in → Import backup","words":["restore","import","bring","backup","backups","bring back"]},
+@@ -103,9 +103,10 @@ export const SETTINGS_PLACES = [
+   {"id":"report-notifications","path":"Settings → General → Notifications → Scheduled report notifications","words":["scheduled","routine report"],"advanced":true},
+   {"id":"notification-feed","path":"Settings → General → Notifications → Notification feed","words":["feed","bell","notification history"],"advanced":true},
+   {"id":"startup","path":"Settings → General → Startup","words":["open at login","startup","launch"],"advanced":true,"only":"the desktop app"},
+-  {"id":"analytics","path":"Settings → Privacy → Share usage data and fetch website icons","words":["analytics","usage analytics","telemetry","privacy","usage data","tracking","website icons","favicons","icons","@devs","devs feedback","bug reports"]},
+-  {"id":"off-the-grid","path":"Settings → Privacy → Off the grid","words":["off the grid","stealth","privacy","telemetry","tracking","analytics","send nothing"]},
+-  {"id":"daily-checkin","path":"Settings → Privacy → Daily check-in","words":["check-in","daily check-in","active installs","install id"]},
++  {"id":"analytics","path":"Settings → Privacy and security → Share usage data and fetch website icons","words":["analytics","usage analytics","telemetry","privacy","usage data","tracking","website icons","favicons","icons","@devs","devs feedback","bug reports"]},
++  {"id":"folder-lock","path":"Settings → Privacy and security → Lock Core Bot's folders to this Windows account","words":["folder lock","lock folders","security","lock","permissions","acl","other accounts","sandbox","folders"],"only":"the desktop app"},
++  {"id":"off-the-grid","path":"Settings → Privacy and security → Off the grid","words":["off the grid","stealth","privacy","telemetry","tracking","analytics","send nothing"]},
++  {"id":"daily-checkin","path":"Settings → Privacy and security → Daily check-in","words":["check-in","daily check-in","active installs","install id"]},
+   {"id":"light-dark","path":"Settings → Appearance → Light or dark","words":["dark mode","night mode","light mode","dark","light","system"]},
+   {"id":"theme","path":"Settings → Appearance → Theme","words":["skin","looks","themes"]},
+   {"id":"bubbles","path":"Settings → Appearance → Use the bot's color for my messages","words":["message color","my messages","bubbles"]},
+diff --git a/src/components/FolderLockRow.tsx b/src/components/FolderLockRow.tsx
+new file mode 100644
+index 0000000..b810732
+--- /dev/null
++++ b/src/components/FolderLockRow.tsx
+@@ -0,0 +1,55 @@
++import { useEffect, useState } from "react";
++import { Lock, LockOpen } from "lucide-react";
++import { t } from "@/lib/i18n";
++import type { LocaleKey } from "@/locales";
++import { SettingRow, Switch } from "./SettingsPrimitives";
++
++type FolderLockState = { available: boolean; on: boolean; folders: { id: string; path: string; locked: boolean }[]; failed?: string[] };
++
++const FOLDER_LABEL: Record<string, LocaleKey> = {
++  data: "settings.folderLock.folder.data",
++  profile: "settings.folderLock.folder.profile",
++  program: "settings.folderLock.folder.program",
++};
++
++/**
++ * Settings → Privacy → Security: lock the folders Core Bot keeps its workspace, window profile and program in to this
++ * Windows account (electron/folder-lock.mjs). Each folder shows whether it is locked right now, read from Windows itself.
++ */
++export function FolderLockRow() {
++  const bridge = window.ogb?.folderLock;
++  const [state, setState] = useState<FolderLockState | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [failed, setFailed] = useState(false);
++  useEffect(() => {
++    let alive = true;
++    void bridge?.state().then((next) => { if (alive) setState(next); }).catch(() => {});
++    return () => { alive = false; };
++  }, [bridge]);
++  if (!bridge || !state?.available) return null;
++  const set = (on: boolean) => {
++    setBusy(true); setFailed(false);
++    void bridge.set(on).then((next) => { setState(next); setFailed(Boolean(next.failed?.length)); }, () => setFailed(true)).finally(() => setBusy(false));
++  };
++  const folders = <ul className="mt-2 space-y-1 text-[13px] leading-5" data-folder-lock-list="">
++    {state.folders.map((folder) => {
++      const Icon = folder.locked ? Lock : LockOpen;
++      return <li key={folder.id} className="flex min-w-0 items-start gap-2">
++        <Icon aria-hidden="true" className={folder.locked ? "mt-0.5 size-3.5 shrink-0 text-success" : "mt-0.5 size-3.5 shrink-0 text-warning"} />
++        <span className="min-w-0">
++          <span className="font-medium text-ink">{t(FOLDER_LABEL[folder.id] ?? "settings.folderLock.folder.data")}</span>
++          {" · "}
++          <span className={folder.locked ? "text-success" : "text-warning"}>{t(folder.locked ? "settings.folderLock.locked" : "settings.folderLock.open")}</span>
++          <span className="block break-all text-ink-secondary">{folder.path}</span>
++        </span>
++      </li>;
++    })}
++  </ul>;
++  return <SettingRow title={t("settings.folderLock.title")} subtitle={t("settings.folderLock.subtitle")}
++    message={<>
++      {busy ? <span role="status" className="text-ink-secondary">{t("settings.folderLock.working")}</span> : folders}
++      {failed && <span role="alert" className="mt-1 block text-danger">{t("settings.folderLock.failed")}</span>}
++    </>}>
++    <Switch checked={state.on} disabled={busy} aria-label={t("settings.folderLock.title")} onClick={() => set(!state.on)} />
++  </SettingRow>;
++}
+diff --git a/src/components/settings/pages/AppPages.tsx b/src/components/settings/pages/AppPages.tsx
+index 7d2a70a..a135ddd 100644
+--- a/src/components/settings/pages/AppPages.tsx
++++ b/src/components/settings/pages/AppPages.tsx
+@@ -19,6 +19,7 @@ import { CustomThemesSettings } from "../../CustomThemesSettings";
+ import { DiagnosticsRow } from "../../DiagnosticsRow";
+ import { NotificationRows } from "../../NotificationSettingsRows";
+ import { OpenAtLoginRow } from "../../OpenAtLoginRow";
++import { FolderLockRow } from "../../FolderLockRow";
+ import { PinnedPanelsSettings } from "../../PinnedPanelsSettings";
+ import { RemoteComputerSection } from "../../RemoteComputerSection";
+ import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows, Switch } from "../../SettingsPrimitives";
+@@ -154,9 +155,14 @@ export function GeneralPage() {
+ }
+ 
+ export function PrivacyPage() {
+-  return <SettingsGroup label={t("settings.general.privacy")} block="privacy">
+-    <SettingsRows><OffTheGridRow /><UsageDataRow /><DailyCheckinRow /></SettingsRows>
+-  </SettingsGroup>;
++  return <>
++    {window.ogb?.folderLock && <SettingsGroup label={t("settings.folderLock.group")} block="security">
++      <SettingsRows><FolderLockRow /></SettingsRows>
++    </SettingsGroup>}
++    <SettingsGroup label={t("settings.general.privacy")} block="privacy">
++      <SettingsRows><OffTheGridRow /><UsageDataRow /><DailyCheckinRow /></SettingsRows>
++    </SettingsGroup>
++  </>;
+ }
+ 
+ function ThemePickerRow({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+diff --git a/src/components/settings/settings-index.ts b/src/components/settings/settings-index.ts
+index a7ec256..0361fe2 100644
+--- a/src/components/settings/settings-index.ts
++++ b/src/components/settings/settings-index.ts
+@@ -100,8 +100,8 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
+     synonyms: ["general", "language", "typing", "send", "enter", "notifications", "sounds", "startup", "login", "talk"] },
+   { id: "appearance", owner: "app", labelKey: "settings.section.appearance", icon: Palette, when: () => true,
+     synonyms: ["appearance", "theme", "skin", "looks", "dark mode", "light mode", "font", "chat width", "layout", "threads", "pins"] },
+-  { id: "privacy", owner: "app", labelKey: "settings.general.privacy", icon: ShieldCheck, when: () => true,
+-    synonyms: ["privacy", "off the grid", "stealth", "analytics", "usage analytics", "usage data", "telemetry", "tracking", "website icons", "favicons", "@devs", "check-in"] },
++  { id: "privacy", owner: "app", labelKey: "settings.page.privacySecurity", icon: ShieldCheck, when: () => true,
++    synonyms: ["privacy", "security", "folder lock", "lock folders", "permissions", "off the grid", "stealth", "analytics", "usage analytics", "usage data", "telemetry", "tracking", "website icons", "favicons", "@devs", "check-in"] },
+ ];
+ 
+ export const OWNERS: readonly SettingsOwner[] = ["place", "account", "app"];
+@@ -271,6 +271,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
+   { id: "startup", page: "general", anchor: "startup", labelKey: "settings.general.startup", when: desk, synonyms: ["open at login", "startup", "launch"] },
+   { id: "analytics", page: "privacy", anchor: "privacy", labelKey: "settings.privacy.usageData.title", topFor: ["analytics", "usage analytics", "telemetry"],
+     synonyms: ["privacy", "usage data", "tracking", "website icons", "favicons", "icons", "@devs", "devs feedback", "bug reports"] },
++  { id: "folder-lock", page: "privacy", anchor: "privacy", labelKey: "settings.folderLock.title", when: (ctx) => ctx.desktop && !ctx.client,
++    topFor: ["folder lock", "lock folders", "security"], synonyms: ["security", "lock", "permissions", "acl", "other accounts", "sandbox", "folders"] },
+   { id: "off-the-grid", page: "privacy", anchor: "privacy", labelKey: "settings.privacy.offTheGrid.title", topFor: ["off the grid", "stealth"],
+     synonyms: ["privacy", "telemetry", "tracking", "analytics", "stealth", "send nothing"] },
+   { id: "daily-checkin", page: "privacy", anchor: "privacy", labelKey: "settings.privacy.checkin.title", when: (ctx) => ctx.admin, synonyms: ["check-in", "daily check-in", "active installs", "install id"] },
+diff --git a/src/locales/de.json b/src/locales/de.json
+index 26074f1..5dbb5d9 100644
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -4262,6 +4262,17 @@
+   "settings.notificationSounds.play": "Mitteilungstöne",
+   "settings.notificationSounds.title": "Mitteilungstöne",
+   "settings.openAtLogin.failed": "Das ging nicht. Versuch es noch einmal oder prüf die Anmeldeobjekte in deinen Systemeinstellungen.",
++  "settings.page.privacySecurity": "Datenschutz und Sicherheit",
++  "settings.folderLock.group": "Sicherheit",
++  "settings.folderLock.title": "Core Bots Ordner für dieses Konto in Windows sperren",
++  "settings.folderLock.subtitle": "Wenn eingeschaltet, können nur du, Windows selbst und Administratoren die Daten, das Fensterprofil und das Programm von Core Bot öffnen oder ändern. Andere Konten auf diesem Computer und Sandboxes, die unter ihnen laufen, bleiben ausgesperrt. Schalte es aus, damit jeder Ordner wieder seinen üblichen Zugriff bekommt.",
++  "settings.folderLock.folder.data": "Daten: Bots, Chats und Schlüssel",
++  "settings.folderLock.folder.profile": "Fensterprofil",
++  "settings.folderLock.folder.program": "Programm",
++  "settings.folderLock.locked": "Nur für dich",
++  "settings.folderLock.open": "Offen für andere Konten",
++  "settings.folderLock.working": "Ordnerzugriff wird geändert. Große Ordner können eine Minute dauern.",
++  "settings.folderLock.failed": "Windows hat Core Bot nicht jeden Ordner ändern lassen. Die Liste zeigt jeden so, wie er jetzt ist.",
+   "settings.openAtLogin.title": "Beim Anmelden öffnen",
+   "settings.pinnedCircles.title": "Angeheftete Bots als Kreise",
+   "settings.profile.awayEmails": "Mail an mich, wenn ich weg bin",
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 8f0aac0..1d0187a 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2399,6 +2399,17 @@
+   "newLook.body": "Everything you need is still here; search Settings to find the rarer ones.",
+   "advancedBack.title": "Advanced mode is back",
+   "advancedBack.body": "This device is on Advanced mode again. Turn it off any time in Settings → Advanced mode.",
++  "settings.page.privacySecurity": "Privacy and security",
++  "settings.folderLock.group": "Security",
++  "settings.folderLock.title": "Lock Core Bot's folders to this Windows account",
++  "settings.folderLock.subtitle": "When on, only you, Windows itself and administrators can open or change Core Bot's data, window profile and program. Other accounts on this computer, and sandboxes that run as them, are shut out. Turn it off to give each folder its usual access back.",
++  "settings.folderLock.folder.data": "Data: bots, chats and keys",
++  "settings.folderLock.folder.profile": "Window profile",
++  "settings.folderLock.folder.program": "Program",
++  "settings.folderLock.locked": "Locked to you",
++  "settings.folderLock.open": "Open to other accounts",
++  "settings.folderLock.working": "Changing folder access. Large folders can take a minute.",
++  "settings.folderLock.failed": "Windows didn't let Core Bot change every folder. The list shows each one as it is now.",
+   "settings.openAtLogin.title": "Open at login",
+   "settings.openAtLogin.subtitle": "Open {app} when you sign in to this computer, so your bots and routines are ready without opening it yourself.",
+   "settings.openAtLogin.failed": "Could not change this. Try again, or check Login Items in your system settings.",
+diff --git a/src/locales/es.json b/src/locales/es.json
+index 6dd3e59..22d92cc 100644
+--- a/src/locales/es.json
++++ b/src/locales/es.json
+@@ -6553,6 +6553,17 @@
+   "settings.followUp.title": "Enviar mientras un bot trabaja",
+   "settings.language.subtitleComplete": "La app sigue el idioma del sistema salvo que elijas uno aquí.",
+   "settings.openAtLogin.failed": "No se pudo cambiar. Inténtalo de nuevo o revisa los ítems de inicio en los ajustes del sistema.",
++  "settings.page.privacySecurity": "Privacidad y seguridad",
++  "settings.folderLock.group": "Seguridad",
++  "settings.folderLock.title": "Bloquear las carpetas de Core Bot a esta cuenta de Windows",
++  "settings.folderLock.subtitle": "Si está activado, solo tú, el propio Windows y los administradores pueden abrir o cambiar los datos, el perfil de ventana y el programa de Core Bot. Las demás cuentas de este equipo, y los entornos aislados que se ejecutan con ellas, quedan fuera. Desactívalo para devolver a cada carpeta su acceso habitual.",
++  "settings.folderLock.folder.data": "Datos: bots, chats y claves",
++  "settings.folderLock.folder.profile": "Perfil de ventana",
++  "settings.folderLock.folder.program": "Programa",
++  "settings.folderLock.locked": "Solo para ti",
++  "settings.folderLock.open": "Abierta a otras cuentas",
++  "settings.folderLock.working": "Cambiando el acceso a las carpetas. Las carpetas grandes pueden tardar un minuto.",
++  "settings.folderLock.failed": "Windows no dejó que Core Bot cambiara todas las carpetas. La lista muestra cada una tal como está ahora.",
+   "settings.openAtLogin.title": "Abrir al iniciar sesión",
+   "settings.profile.awayEmails": "Avísame por email cuando no esté",
+   "settings.savedSteps.title": "Repetir tareas del ordenador sin IA",
+diff --git a/src/locales/fa.json b/src/locales/fa.json
+index 55ba98f..85d73a0 100644
+--- a/src/locales/fa.json
++++ b/src/locales/fa.json
+@@ -1601,6 +1601,17 @@
+   "settings.talk.keyAria": "میان‌بر صحبت",
+   "settings.talk.taken": "{key} توسط برنامه دیگری استفاده می‌شود. میان‌بر دیگری انتخاب کنید.",
+   "settings.talk.failed": "تغییر این ممکن نشد. دوباره تلاش کنید.",
++  "settings.page.privacySecurity": "حریم خصوصی و امنیت",
++  "settings.folderLock.group": "امنیت",
++  "settings.folderLock.title": "قفل کردن پوشه‌های Core Bot برای این حساب Windows",
++  "settings.folderLock.subtitle": "وقتی روشن است، فقط شما، خود Windows و مدیران می‌توانند داده‌ها، نمایه پنجره و برنامه Core Bot را باز یا تغییر دهند. حساب‌های دیگر این رایانه، و محیط‌های ایزوله‌ای که با آن‌ها اجرا می‌شوند، راه ندارند. آن را خاموش کنید تا دسترسی معمول هر پوشه برگردد.",
++  "settings.folderLock.folder.data": "داده‌ها: ربات‌ها، گفتگوها و کلیدها",
++  "settings.folderLock.folder.profile": "نمایه پنجره",
++  "settings.folderLock.folder.program": "برنامه",
++  "settings.folderLock.locked": "فقط برای شما",
++  "settings.folderLock.open": "باز برای حساب‌های دیگر",
++  "settings.folderLock.working": "در حال تغییر دسترسی پوشه‌ها. پوشه‌های بزرگ ممکن است یک دقیقه طول بکشند.",
++  "settings.folderLock.failed": "Windows اجازه نداد Core Bot همه پوشه‌ها را تغییر دهد. فهرست هر کدام را همان‌طور که اکنون هست نشان می‌دهد.",
+   "settings.openAtLogin.title": "باز شدن هنگام ورود",
+   "settings.openAtLogin.subtitle": "{app} را هنگام ورود به این کامپیوتر باز کن، تا ربات‌ها و روتین‌های شما بدون اینکه خودتان آن را باز کنید آماده باشند.",
+   "settings.openAtLogin.failed": "تغییر این ممکن نشد. دوباره تلاش کنید، یا Login Items را در تنظیمات سیستم خود بررسی کنید.",
+diff --git a/src/locales/fr.json b/src/locales/fr.json
+index f6d0355..07b6834 100644
+--- a/src/locales/fr.json
++++ b/src/locales/fr.json
+@@ -3933,6 +3933,17 @@
+   "settings.notificationSounds.play": "Sons de notification",
+   "settings.notificationSounds.title": "Sons de notification",
+   "settings.openAtLogin.failed": "Impossible de modifier ceci. Réessayez, ou vérifiez les éléments d'ouverture dans les réglages du système.",
++  "settings.page.privacySecurity": "Confidentialité et sécurité",
++  "settings.folderLock.group": "Sécurité",
++  "settings.folderLock.title": "Verrouiller les dossiers de Core Bot sur ce compte Windows",
++  "settings.folderLock.subtitle": "Une fois activé, seuls vous, Windows et les administrateurs pouvez ouvrir ou modifier les données, le profil de fenêtre et le programme de Core Bot. Les autres comptes de cet ordinateur, et les bacs à sable qui s'exécutent sous ces comptes, n'y ont plus accès. Désactivez cette option pour rendre à chaque dossier son accès habituel.",
++  "settings.folderLock.folder.data": "Données : bots, discussions et clés",
++  "settings.folderLock.folder.profile": "Profil de fenêtre",
++  "settings.folderLock.folder.program": "Programme",
++  "settings.folderLock.locked": "Réservé à vous",
++  "settings.folderLock.open": "Ouvert aux autres comptes",
++  "settings.folderLock.working": "Modification de l'accès aux dossiers. Les gros dossiers peuvent prendre une minute.",
++  "settings.folderLock.failed": "Windows n'a pas laissé Core Bot modifier tous les dossiers. La liste montre chacun tel qu'il est maintenant.",
+   "settings.openAtLogin.title": "Ouvrir à la connexion",
+   "settings.pinnedCircles.title": "Bots épinglés en cercles",
+   "settings.profile.awayEmails": "M'écrire quand je suis absent",
+diff --git a/src/locales/hi.json b/src/locales/hi.json
+index 294f4d7..e4db2e5 100644
+--- a/src/locales/hi.json
++++ b/src/locales/hi.json
+@@ -3791,6 +3791,17 @@
+   "settings.notificationSounds.play": "सूचना ध्वनियाँ",
+   "settings.notificationSounds.title": "सूचना ध्वनियाँ",
+   "settings.openAtLogin.failed": "इसे बदला नहीं जा सका। फिर से कोशिश करें, या सिस्टम सेटिंग्स में लॉगिन आइटम देखें।",
++  "settings.page.privacySecurity": "निजता और सुरक्षा",
++  "settings.folderLock.group": "सुरक्षा",
++  "settings.folderLock.title": "Core Bot के फ़ोल्डर इस Windows खाते तक सीमित करें",
++  "settings.folderLock.subtitle": "चालू होने पर केवल आप, स्वयं Windows और व्यवस्थापक Core Bot का डेटा, विंडो प्रोफ़ाइल और प्रोग्राम खोल या बदल सकते हैं। इस कंप्यूटर के दूसरे खाते, और उनके नाम से चलने वाले सैंडबॉक्स, बाहर रहते हैं। हर फ़ोल्डर की सामान्य पहुँच लौटाने के लिए इसे बंद करें।",
++  "settings.folderLock.folder.data": "डेटा: बॉट, चैट और कुंजियाँ",
++  "settings.folderLock.folder.profile": "विंडो प्रोफ़ाइल",
++  "settings.folderLock.folder.program": "प्रोग्राम",
++  "settings.folderLock.locked": "केवल आपके लिए",
++  "settings.folderLock.open": "दूसरे खातों के लिए खुला",
++  "settings.folderLock.working": "फ़ोल्डर की पहुँच बदली जा रही है। बड़े फ़ोल्डर में एक मिनट लग सकता है।",
++  "settings.folderLock.failed": "Windows ने Core Bot को हर फ़ोल्डर बदलने नहीं दिया। सूची हर फ़ोल्डर को उसकी अभी की स्थिति में दिखाती है।",
+   "settings.openAtLogin.title": "लॉगिन पर खोलें",
+   "settings.pinnedCircles.title": "पिन किए बॉट्स गोलों के रूप में",
+   "settings.profile.awayEmails": "जब मैं दूर रहूँ तो मुझे ईमेल करें",
+diff --git a/src/locales/id.json b/src/locales/id.json
+index 383eb9b..d4ca8d8 100644
+--- a/src/locales/id.json
++++ b/src/locales/id.json
+@@ -2212,6 +2212,17 @@
+   "newLook.body": "Semua yang Anda perlukan masih ada; cari di Pengaturan untuk menemukan yang jarang dipakai.",
+   "advancedBack.title": "Mode lanjutan kembali aktif",
+   "advancedBack.body": "Perangkat ini kembali menggunakan mode lanjutan. Nonaktifkan kapan saja di Pengaturan → Mode lanjutan.",
++  "settings.page.privacySecurity": "Privasi dan keamanan",
++  "settings.folderLock.group": "Keamanan",
++  "settings.folderLock.title": "Kunci folder Core Bot untuk akun Windows ini",
++  "settings.folderLock.subtitle": "Saat aktif, hanya Anda, Windows sendiri, dan administrator yang bisa membuka atau mengubah data, profil jendela, dan program Core Bot. Akun lain di komputer ini, dan sandbox yang berjalan sebagai akun tersebut, tidak bisa masuk. Matikan untuk mengembalikan akses biasa setiap folder.",
++  "settings.folderLock.folder.data": "Data: bot, obrolan, dan kunci",
++  "settings.folderLock.folder.profile": "Profil jendela",
++  "settings.folderLock.folder.program": "Program",
++  "settings.folderLock.locked": "Hanya untuk Anda",
++  "settings.folderLock.open": "Terbuka untuk akun lain",
++  "settings.folderLock.working": "Mengubah akses folder. Folder besar bisa memakan waktu satu menit.",
++  "settings.folderLock.failed": "Windows tidak mengizinkan Core Bot mengubah semua folder. Daftar ini menampilkan setiap folder seperti keadaannya sekarang.",
+   "settings.openAtLogin.title": "Buka saat masuk",
+   "settings.openAtLogin.subtitle": "Buka {app} saat Anda masuk ke komputer ini, agar bot dan rutinitas Anda siap tanpa perlu membukanya sendiri.",
+   "settings.openAtLogin.failed": "Tidak dapat mengubah ini. Coba lagi, atau periksa Item Masuk di pengaturan sistem Anda.",
+diff --git a/src/locales/it.json b/src/locales/it.json
+index 1167124..f6948b1 100644
+--- a/src/locales/it.json
++++ b/src/locales/it.json
+@@ -2212,6 +2212,17 @@
+   "newLook.body": "Tutto ciò di cui hai bisogno è ancora qui; cerca in Impostazioni per trovare le opzioni meno usate.",
+   "advancedBack.title": "La modalità avanzata è tornata",
+   "advancedBack.body": "Questo dispositivo è di nuovo in modalità avanzata. Puoi disattivarla quando vuoi in Impostazioni → Modalità avanzata.",
++  "settings.page.privacySecurity": "Privacy e sicurezza",
++  "settings.folderLock.group": "Sicurezza",
++  "settings.folderLock.title": "Blocca le cartelle di Core Bot su questo account Windows",
++  "settings.folderLock.subtitle": "Se attivo, solo tu, Windows stesso e gli amministratori potete aprire o modificare i dati, il profilo della finestra e il programma di Core Bot. Gli altri account di questo computer, e le sandbox eseguite con quegli account, restano fuori. Disattivalo per ridare a ogni cartella il suo accesso abituale.",
++  "settings.folderLock.folder.data": "Dati: bot, chat e chiavi",
++  "settings.folderLock.folder.profile": "Profilo della finestra",
++  "settings.folderLock.folder.program": "Programma",
++  "settings.folderLock.locked": "Solo per te",
++  "settings.folderLock.open": "Aperta ad altri account",
++  "settings.folderLock.working": "Modifica dell'accesso alle cartelle in corso. Le cartelle grandi possono richiedere un minuto.",
++  "settings.folderLock.failed": "Windows non ha permesso a Core Bot di modificare tutte le cartelle. L'elenco mostra ciascuna com'è ora.",
+   "settings.openAtLogin.title": "Apri all'accesso",
+   "settings.openAtLogin.subtitle": "Apre {app} quando accedi a questo computer, così bot e routine sono pronti senza aprirlo tu.",
+   "settings.openAtLogin.failed": "Impossibile modificarlo. Riprova o controlla gli elementi di login nelle impostazioni di sistema.",
+diff --git a/src/locales/ja.json b/src/locales/ja.json
+index 3ed2940..b93f1cb 100644
+--- a/src/locales/ja.json
++++ b/src/locales/ja.json
+@@ -2227,6 +2227,17 @@
+   "newLook.body": "必要なものはすべてここにあります。あまり使わない項目は、設定を検索して見つけてください。",
+   "advancedBack.title": "詳細モードが戻りました",
+   "advancedBack.body": "このデバイスは再び詳細モードになりました。「設定 → 詳細モード」でいつでもオフにできます。",
++  "settings.page.privacySecurity": "プライバシーとセキュリティ",
++  "settings.folderLock.group": "セキュリティ",
++  "settings.folderLock.title": "Core Bot のフォルダーをこの Windows アカウント専用にする",
++  "settings.folderLock.subtitle": "オンにすると、Core Bot のデータ、ウィンドウ プロファイル、プログラムを開いたり変更したりできるのは、あなた、Windows 自身、管理者だけになります。このコンピューターの他のアカウントや、それらのアカウントとして動くサンドボックスは締め出されます。オフにすると、各フォルダーは通常のアクセス権に戻ります。",
++  "settings.folderLock.folder.data": "データ: ボット、チャット、キー",
++  "settings.folderLock.folder.profile": "ウィンドウ プロファイル",
++  "settings.folderLock.folder.program": "プログラム",
++  "settings.folderLock.locked": "あなた専用",
++  "settings.folderLock.open": "他のアカウントにも開放",
++  "settings.folderLock.working": "フォルダーのアクセス権を変更しています。大きなフォルダーは 1 分ほどかかることがあります。",
++  "settings.folderLock.failed": "Windows により、Core Bot はすべてのフォルダーを変更できませんでした。一覧には各フォルダーの現在の状態が表示されています。",
+   "settings.openAtLogin.title": "ログイン時に開く",
+   "settings.openAtLogin.subtitle": "このコンピューターにサインインしたときに {app} を開きます。自分で開かなくても、ボットとルーティンがすぐ使える状態になります。",
+   "settings.openAtLogin.failed": "変更できませんでした。もう一度試すか、システム設定の「ログイン項目」を確認してください。",
+diff --git a/src/locales/ko.json b/src/locales/ko.json
+index 8f20f3e..e762ff4 100644
+--- a/src/locales/ko.json
++++ b/src/locales/ko.json
+@@ -1724,6 +1724,17 @@
+   "newLook.title": "{app} 화면이 더 단순해졌어요",
+   "advancedBack.title": "고급 모드가 돌아왔어요",
+   "advancedBack.body": "이 기기는 다시 고급 모드예요. 설정 → 고급 모드에서 언제든 끌 수 있어요.",
++  "settings.page.privacySecurity": "개인 정보 및 보안",
++  "settings.folderLock.group": "보안",
++  "settings.folderLock.title": "Core Bot 폴더를 이 Windows 계정 전용으로 잠그기",
++  "settings.folderLock.subtitle": "켜면 본인, Windows 자체, 관리자만 Core Bot의 데이터, 창 프로필, 프로그램을 열거나 바꿀 수 있어요. 이 컴퓨터의 다른 계정과 그 계정으로 실행되는 샌드박스는 접근할 수 없어요. 끄면 각 폴더의 원래 접근 권한이 돌아와요.",
++  "settings.folderLock.folder.data": "데이터: 봇, 채팅, 키",
++  "settings.folderLock.folder.profile": "창 프로필",
++  "settings.folderLock.folder.program": "프로그램",
++  "settings.folderLock.locked": "본인만 사용 가능",
++  "settings.folderLock.open": "다른 계정에도 열려 있음",
++  "settings.folderLock.working": "폴더 접근 권한을 바꾸는 중이에요. 큰 폴더는 1분 정도 걸릴 수 있어요.",
++  "settings.folderLock.failed": "Windows가 Core Bot이 모든 폴더를 바꾸도록 허용하지 않았어요. 목록에 각 폴더의 현재 상태가 표시돼요.",
+   "settings.openAtLogin.title": "로그인할 때 열기",
+   "settings.openAtLogin.subtitle": "이 컴퓨터에 로그인하면 {app}을 열어요. 직접 열지 않아도 봇과 루틴이 준비돼요.",
+   "settings.openAtLogin.failed": "변경하지 못했어요. 다시 시도하거나 시스템 설정의 로그인 항목을 확인하세요.",
+diff --git a/src/locales/pl.json b/src/locales/pl.json
+index 2436d34..2092ab9 100644
+--- a/src/locales/pl.json
++++ b/src/locales/pl.json
+@@ -7247,6 +7247,17 @@
+   "settings.followUp.title": "Wysyłanie, gdy bot pracuje",
+   "settings.language.subtitleComplete": "Aplikacja używa języka systemu, chyba że wybierzesz tu inny.",
+   "settings.openAtLogin.failed": "Nie udało się tego zmienić. Spróbuj ponownie lub sprawdź elementy logowania w ustawieniach systemu.",
++  "settings.page.privacySecurity": "Prywatność i zabezpieczenia",
++  "settings.folderLock.group": "Zabezpieczenia",
++  "settings.folderLock.title": "Zablokuj foldery Core Bot dla tego konta Windows",
++  "settings.folderLock.subtitle": "Po włączeniu tylko Ty, sam Windows i administratorzy mogą otwierać lub zmieniać dane, profil okna i program Core Bot. Inne konta na tym komputerze oraz piaskownice działające jako one nie mają dostępu. Wyłącz, aby przywrócić każdemu folderowi zwykły dostęp.",
++  "settings.folderLock.folder.data": "Dane: boty, czaty i klucze",
++  "settings.folderLock.folder.profile": "Profil okna",
++  "settings.folderLock.folder.program": "Program",
++  "settings.folderLock.locked": "Tylko dla Ciebie",
++  "settings.folderLock.open": "Otwarty dla innych kont",
++  "settings.folderLock.working": "Zmieniam dostęp do folderów. Duże foldery mogą zająć minutę.",
++  "settings.folderLock.failed": "Windows nie pozwolił Core Bot zmienić każdego folderu. Lista pokazuje każdy w obecnym stanie.",
+   "settings.openAtLogin.title": "Otwieraj przy logowaniu",
+   "settings.profile.awayEmails": "Napisz do mnie, gdy mnie nie ma",
+   "settings.savedSteps.title": "Powtarzaj zadania komputera bez AI",
+diff --git a/src/locales/pt-br.json b/src/locales/pt-br.json
+index e4c06c0..463af46 100644
+--- a/src/locales/pt-br.json
++++ b/src/locales/pt-br.json
+@@ -2140,6 +2140,17 @@
+   "newLook.body": "Tudo o que você precisa continua aqui; pesquise nas Configurações para encontrar as opções menos usadas.",
+   "advancedBack.title": "O modo avançado voltou",
+   "advancedBack.body": "Este dispositivo voltou ao modo avançado. Desative quando quiser em Configurações → Modo avançado.",
++  "settings.page.privacySecurity": "Privacidade e segurança",
++  "settings.folderLock.group": "Segurança",
++  "settings.folderLock.title": "Bloquear as pastas do Core Bot para esta conta do Windows",
++  "settings.folderLock.subtitle": "Quando ativado, só você, o próprio Windows e os administradores podem abrir ou alterar os dados, o perfil de janela e o programa do Core Bot. Outras contas deste computador, e as sandboxes que rodam como elas, ficam de fora. Desative para devolver a cada pasta o acesso de sempre.",
++  "settings.folderLock.folder.data": "Dados: bots, conversas e chaves",
++  "settings.folderLock.folder.profile": "Perfil de janela",
++  "settings.folderLock.folder.program": "Programa",
++  "settings.folderLock.locked": "Só para você",
++  "settings.folderLock.open": "Aberta a outras contas",
++  "settings.folderLock.working": "Alterando o acesso às pastas. Pastas grandes podem levar um minuto.",
++  "settings.folderLock.failed": "O Windows não deixou o Core Bot alterar todas as pastas. A lista mostra cada uma como está agora.",
+   "settings.openAtLogin.title": "Abrir ao iniciar sessão",
+   "settings.openAtLogin.subtitle": "Abrir o app {app} quando você entrar neste computador, para que os bots e as rotinas fiquem prontos sem você precisar abrir o app.",
+   "settings.openAtLogin.failed": "Não foi possível alterar esta opção. Tente novamente ou confira as opções de início automático nas configurações do sistema.",
+diff --git a/src/locales/ru.json b/src/locales/ru.json
+index a9fc1fd..2e8bf92 100644
+--- a/src/locales/ru.json
++++ b/src/locales/ru.json
+@@ -7302,6 +7302,17 @@
+   "settings.followUp.title": "Отправка, пока бот работает",
+   "settings.language.subtitleComplete": "Приложение использует язык системы, если вы не выберете другой здесь.",
+   "settings.openAtLogin.failed": "Не удалось изменить. Попробуйте ещё раз или проверьте объекты входа в системных настройках.",
++  "settings.page.privacySecurity": "Конфиденциальность и безопасность",
++  "settings.folderLock.group": "Безопасность",
++  "settings.folderLock.title": "Закрыть папки Core Bot для всех, кроме этой учётной записи Windows",
++  "settings.folderLock.subtitle": "Когда включено, открывать и менять данные, профиль окна и программу Core Bot могут только вы, сама Windows и администраторы. Другие учётные записи на этом компьютере и песочницы, работающие от их имени, не получат доступа. Выключите, чтобы вернуть каждой папке обычный доступ.",
++  "settings.folderLock.folder.data": "Данные: боты, чаты и ключи",
++  "settings.folderLock.folder.profile": "Профиль окна",
++  "settings.folderLock.folder.program": "Программа",
++  "settings.folderLock.locked": "Только для вас",
++  "settings.folderLock.open": "Открыта для других учётных записей",
++  "settings.folderLock.working": "Меняем доступ к папкам. Большие папки могут занять минуту.",
++  "settings.folderLock.failed": "Windows не дала Core Bot изменить все папки. В списке показано текущее состояние каждой.",
+   "settings.openAtLogin.title": "Открывать при входе",
+   "settings.profile.awayEmails": "Писать мне, когда меня нет",
+   "settings.savedSteps.title": "Повторять задачи на компьютере без ИИ",
+diff --git a/src/locales/source-hashes.json b/src/locales/source-hashes.json
+index de3b19f..96c7ef1 100644
+--- a/src/locales/source-hashes.json
++++ b/src/locales/source-hashes.json
+@@ -4209,6 +4209,17 @@
+       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+@@ -11707,6 +11718,17 @@
+       "settings.followUp.title": "0d86c2e81a22d17d24ce85fbe02833cdf98dab6da6931749f9c5190aad3b73ed",
+       "settings.language.subtitleComplete": "db074a69de54426ab4a91e0c3332e8482cccc5a99c6e336d86b2c23b755abde3",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+       "settings.savedSteps.title": "20dc31832d6abf9f85c4edaec188c9e17a87089aa7a04348d2f7e183e9cfe756",
+@@ -16444,6 +16466,17 @@
+       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+@@ -21071,6 +21104,17 @@
+       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+@@ -24186,6 +24230,17 @@
+       "newLook.body": "442b21e80fa887261d687b45642deae187b4dd7a64fb78013d974274e1785fef",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -37379,6 +37434,17 @@
+       "newLook.body": "442b21e80fa887261d687b45642deae187b4dd7a64fb78013d974274e1785fef",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -51098,6 +51164,17 @@
+       "newLook.body": "442b21e80fa887261d687b45642deae187b4dd7a64fb78013d974274e1785fef",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -63666,6 +63743,17 @@
+       "newLook.title": "3c4ded0b090c0a2b897e799d4be4cd0eeec602209ad0851c1ab630dfa6762c09",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -79465,6 +79553,17 @@
+       "settings.notificationSounds.play": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.notificationSounds.title": "7c3c8805424fac6f6567f6cc04b38705b62a191464995c5e9d2a89a2d5da9f7d",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.pinnedCircles.title": "20193dabc6fabc95d7d480cd7bb6f35d9c0c1637e8367f948a42e36c7849b269",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+@@ -86328,6 +86427,17 @@
+       "settings.followUp.title": "0d86c2e81a22d17d24ce85fbe02833cdf98dab6da6931749f9c5190aad3b73ed",
+       "settings.language.subtitleComplete": "db074a69de54426ab4a91e0c3332e8482cccc5a99c6e336d86b2c23b755abde3",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+       "settings.savedSteps.title": "20dc31832d6abf9f85c4edaec188c9e17a87089aa7a04348d2f7e183e9cfe756",
+@@ -93350,6 +93460,17 @@
+       "settings.followUp.title": "0d86c2e81a22d17d24ce85fbe02833cdf98dab6da6931749f9c5190aad3b73ed",
+       "settings.language.subtitleComplete": "db074a69de54426ab4a91e0c3332e8482cccc5a99c6e336d86b2c23b755abde3",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+       "settings.savedSteps.title": "20dc31832d6abf9f85c4edaec188c9e17a87089aa7a04348d2f7e183e9cfe756",
+@@ -101393,6 +101514,17 @@
+       "settings.followUp.title": "0d86c2e81a22d17d24ce85fbe02833cdf98dab6da6931749f9c5190aad3b73ed",
+       "settings.language.subtitleComplete": "db074a69de54426ab4a91e0c3332e8482cccc5a99c6e336d86b2c23b755abde3",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+       "settings.savedSteps.title": "20dc31832d6abf9f85c4edaec188c9e17a87089aa7a04348d2f7e183e9cfe756",
+@@ -109489,6 +109621,17 @@
+       "settings.followUp.title": "0d86c2e81a22d17d24ce85fbe02833cdf98dab6da6931749f9c5190aad3b73ed",
+       "settings.language.subtitleComplete": "db074a69de54426ab4a91e0c3332e8482cccc5a99c6e336d86b2c23b755abde3",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.profile.awayEmails": "61196c627772ce6590a3d6daf42ab66343da17559a93c727613aae2cf0db04a7",
+       "settings.savedSteps.title": "20dc31832d6abf9f85c4edaec188c9e17a87089aa7a04348d2f7e183e9cfe756",
+@@ -112553,6 +112696,17 @@
+       "newLook.body": "442b21e80fa887261d687b45642deae187b4dd7a64fb78013d974274e1785fef",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -125573,6 +125727,17 @@
+       "newLook.title": "3c4ded0b090c0a2b897e799d4be4cd0eeec602209ad0851c1ab630dfa6762c09",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -134616,6 +134781,17 @@
+       "newLook.body": "442b21e80fa887261d687b45642deae187b4dd7a64fb78013d974274e1785fef",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -146842,6 +147018,17 @@
+       "settings.talk.keyAria": "f3dfb38d84171f90d0f9b0f544e5c576ab395943c6424774e5c2e070a832e2eb",
+       "settings.talk.taken": "2ef2fe028f165fe5f0c0d16602a66f5cd3fea33eaf5b834985617e93d5f39923",
+       "settings.talk.failed": "207bf92f96b96019f771dc2b800f2ac04effac68f397b1d96bd58c508643a886",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+@@ -149975,6 +150162,17 @@
+       "newLook.body": "442b21e80fa887261d687b45642deae187b4dd7a64fb78013d974274e1785fef",
+       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
+       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
++      "settings.page.privacySecurity": "c4443d04ffc81425f54e61d68c8b19963f25003dc5acb7cf64c0b5fe1c3016ea",
++      "settings.folderLock.group": "8f6fb4eb7f42c0e245e29e63f5b82cc3ba19852681d1ed9aed291f59cf75ec0e",
++      "settings.folderLock.title": "1ae87da2583f859fca0990aab10462873602c45b6e5bd3754c6ab2303e0513c4",
++      "settings.folderLock.subtitle": "cd11b7409dfc36bac7328544b4b4107bec2f58b90a14afa062260839855fc74c",
++      "settings.folderLock.folder.data": "a77a51d575e4d333aa75dc910a15f5c922fcd69c8a0918e264afb4b80cee7ca1",
++      "settings.folderLock.folder.profile": "5bd5e7a080a0b40e927cd62508b4bfc36b3488f7bc30c4b47e58ea2559899407",
++      "settings.folderLock.folder.program": "90920d93e2c7e6323a947c6edb0e31a9702002e329af32a67fea53f221983cb0",
++      "settings.folderLock.locked": "0f3efff4b76eeb20c5e526c660510a24d6836b6a79e65e188fb31c074928a0d7",
++      "settings.folderLock.open": "d99ea8d4c0f5c04b47e11c9aa0812673bdfbadc1f3a2ea132cee3555c3701631",
++      "settings.folderLock.working": "6eaf2d8caf39c9ff0e0654a9e055107c1ea3bf4207e7efe1624665fe88d96d24",
++      "settings.folderLock.failed": "e1fc72b16e7d1fb1f6f30363ebea4c7111888f4110d3bf66a7888dd291d73297",
+       "settings.openAtLogin.title": "ef0b3cdd1c6bc7035fdbf940ad51b7bdba5c26b4ffeed0bb62ecf61929bacd47",
+       "settings.openAtLogin.subtitle": "141076462b31c351c223c929c4bb163b187f85ec17c0348abc14d95426ead6f4",
+       "settings.openAtLogin.failed": "5e3f5cf6f80ff33b90cfe7ba8e1ff78820ca5cae2da1fd11a2e73052a78b5ae9",
+diff --git a/src/locales/th.json b/src/locales/th.json
+index 4591fd3..452614d 100644
+--- a/src/locales/th.json
++++ b/src/locales/th.json
+@@ -2201,6 +2201,17 @@
+   "newLook.body": "ทุกอย่างยังอยู่ครบ ค้นหาในการตั้งค่าเพื่อหาตัวเลือกที่ใช้น้อย",
+   "advancedBack.title": "กลับสู่โหมดขั้นสูงแล้ว",
+   "advancedBack.body": "อุปกรณ์นี้กลับมาใช้โหมดขั้นสูงแล้ว ปิดได้ทุกเมื่อในการตั้งค่า → โหมดขั้นสูง",
++  "settings.page.privacySecurity": "ความเป็นส่วนตัวและความปลอดภัย",
++  "settings.folderLock.group": "ความปลอดภัย",
++  "settings.folderLock.title": "ล็อกโฟลเดอร์ของ Core Bot ไว้กับบัญชี Windows นี้",
++  "settings.folderLock.subtitle": "เมื่อเปิด มีเพียงคุณ ตัว Windows เอง และผู้ดูแลระบบที่เปิดหรือเปลี่ยนข้อมูล โปรไฟล์หน้าต่าง และโปรแกรมของ Core Bot ได้ บัญชีอื่นในคอมพิวเตอร์เครื่องนี้ และแซนด์บ็อกซ์ที่ทำงานในนามบัญชีเหล่านั้น จะเข้าไม่ได้ ปิดเพื่อคืนสิทธิ์เข้าถึงตามปกติให้แต่ละโฟลเดอร์",
++  "settings.folderLock.folder.data": "ข้อมูล: บอต แชต และคีย์",
++  "settings.folderLock.folder.profile": "โปรไฟล์หน้าต่าง",
++  "settings.folderLock.folder.program": "โปรแกรม",
++  "settings.folderLock.locked": "เฉพาะคุณ",
++  "settings.folderLock.open": "เปิดให้บัญชีอื่น",
++  "settings.folderLock.working": "กำลังเปลี่ยนสิทธิ์เข้าถึงโฟลเดอร์ โฟลเดอร์ขนาดใหญ่อาจใช้เวลาหนึ่งนาที",
++  "settings.folderLock.failed": "Windows ไม่อนุญาตให้ Core Bot เปลี่ยนทุกโฟลเดอร์ รายการแสดงแต่ละโฟลเดอร์ตามสถานะปัจจุบัน",
+   "settings.openAtLogin.title": "เปิดเมื่อเข้าสู่ระบบ",
+   "settings.openAtLogin.subtitle": "เปิด {app} เมื่อคุณลงชื่อเข้าใช้คอมพิวเตอร์เครื่องนี้ เพื่อให้บอทและ routine พร้อมใช้งานโดยไม่ต้องเปิดแอปเอง",
+   "settings.openAtLogin.failed": "เปลี่ยนไม่สำเร็จ ลองอีกครั้งหรือตรวจสอบรายการเข้าสู่ระบบในการตั้งค่าระบบ",
+diff --git a/src/locales/tr.json b/src/locales/tr.json
+index 8af8820..6af2c41 100644
+--- a/src/locales/tr.json
++++ b/src/locales/tr.json
+@@ -6044,6 +6044,17 @@
+   "settings.followUp.title": "Bot çalışırken gönderme",
+   "settings.language.subtitleComplete": "Uygulama, burada bir dil seçmediğin sürece sistem dilini kullanır.",
+   "settings.openAtLogin.failed": "Değiştirilemedi. Tekrar dene veya sistem ayarlarındaki giriş öğelerini kontrol et.",
++  "settings.page.privacySecurity": "Gizlilik ve güvenlik",
++  "settings.folderLock.group": "Güvenlik",
++  "settings.folderLock.title": "Core Bot klasörlerini bu Windows hesabına kilitle",
++  "settings.folderLock.subtitle": "Açıkken Core Bot'un verilerini, pencere profilini ve programını yalnızca siz, Windows'un kendisi ve yöneticiler açıp değiştirebilir. Bu bilgisayardaki diğer hesaplar ve onların adına çalışan korumalı alanlar dışarıda kalır. Her klasörün olağan erişimini geri vermek için kapatın.",
++  "settings.folderLock.folder.data": "Veriler: botlar, sohbetler ve anahtarlar",
++  "settings.folderLock.folder.profile": "Pencere profili",
++  "settings.folderLock.folder.program": "Program",
++  "settings.folderLock.locked": "Yalnızca size açık",
++  "settings.folderLock.open": "Diğer hesaplara açık",
++  "settings.folderLock.working": "Klasör erişimi değiştiriliyor. Büyük klasörler bir dakika sürebilir.",
++  "settings.folderLock.failed": "Windows, Core Bot'un her klasörü değiştirmesine izin vermedi. Liste her birini şu anki hâliyle gösteriyor.",
+   "settings.openAtLogin.title": "Oturum açılınca aç",
+   "settings.profile.awayEmails": "Uzaktayken bana e-posta gönder",
+   "settings.savedSteps.title": "Bilgisayar işlerini yapay zekâ olmadan tekrarla",
+diff --git a/src/locales/uk.json b/src/locales/uk.json
+index 07d8031..8108c67 100644
+--- a/src/locales/uk.json
++++ b/src/locales/uk.json
+@@ -4215,6 +4215,17 @@
+   "settings.notificationSounds.play": "Звуки сповіщень",
+   "settings.notificationSounds.title": "Звуки сповіщень",
+   "settings.openAtLogin.failed": "Не вдалося змінити. Спробуйте ще раз або перевірте об’єкти входу в системних налаштуваннях.",
++  "settings.page.privacySecurity": "Конфіденційність і безпека",
++  "settings.folderLock.group": "Безпека",
++  "settings.folderLock.title": "Закрити папки Core Bot для всіх, крім цього облікового запису Windows",
++  "settings.folderLock.subtitle": "Коли ввімкнено, відкривати й змінювати дані, профіль вікна та програму Core Bot можуть лише ви, сама Windows і адміністратори. Інші облікові записи на цьому комп'ютері та пісочниці, що працюють від їхнього імені, не мають доступу. Вимкніть, щоб повернути кожній папці звичайний доступ.",
++  "settings.folderLock.folder.data": "Дані: боти, чати й ключі",
++  "settings.folderLock.folder.profile": "Профіль вікна",
++  "settings.folderLock.folder.program": "Програма",
++  "settings.folderLock.locked": "Лише для вас",
++  "settings.folderLock.open": "Відкрита для інших облікових записів",
++  "settings.folderLock.working": "Змінюємо доступ до папок. Великі папки можуть зайняти хвилину.",
++  "settings.folderLock.failed": "Windows не дала Core Bot змінити всі папки. У списку показано поточний стан кожної.",
+   "settings.openAtLogin.title": "Відкривати під час входу",
+   "settings.pinnedCircles.title": "Закріплені боти як кружечки",
+   "settings.profile.awayEmails": "Писати мені, коли мене немає",
+diff --git a/src/locales/vi.json b/src/locales/vi.json
+index cd53350..6b9b594 100644
+--- a/src/locales/vi.json
++++ b/src/locales/vi.json
+@@ -6036,6 +6036,17 @@
+   "settings.followUp.title": "Gửi khi bot đang làm việc",
+   "settings.language.subtitleComplete": "Ứng dụng theo ngôn ngữ hệ thống, trừ khi bạn chọn một ngôn ngữ ở đây.",
+   "settings.openAtLogin.failed": "Không thay đổi được. Hãy thử lại, hoặc kiểm tra Mục đăng nhập trong cài đặt hệ thống.",
++  "settings.page.privacySecurity": "Quyền riêng tư và bảo mật",
++  "settings.folderLock.group": "Bảo mật",
++  "settings.folderLock.title": "Khóa thư mục của Core Bot cho tài khoản Windows này",
++  "settings.folderLock.subtitle": "Khi bật, chỉ bạn, chính Windows và quản trị viên mới mở hoặc thay đổi được dữ liệu, hồ sơ cửa sổ và chương trình của Core Bot. Các tài khoản khác trên máy tính này, và các hộp cát chạy dưới tên chúng, bị chặn. Tắt để trả lại quyền truy cập thông thường cho từng thư mục.",
++  "settings.folderLock.folder.data": "Dữ liệu: bot, cuộc trò chuyện và khóa",
++  "settings.folderLock.folder.profile": "Hồ sơ cửa sổ",
++  "settings.folderLock.folder.program": "Chương trình",
++  "settings.folderLock.locked": "Chỉ dành cho bạn",
++  "settings.folderLock.open": "Mở cho tài khoản khác",
++  "settings.folderLock.working": "Đang thay đổi quyền truy cập thư mục. Thư mục lớn có thể mất một phút.",
++  "settings.folderLock.failed": "Windows không cho Core Bot thay đổi mọi thư mục. Danh sách cho thấy trạng thái hiện tại của từng thư mục.",
+   "settings.openAtLogin.title": "Mở khi đăng nhập",
+   "settings.profile.awayEmails": "Gửi email cho tôi khi tôi vắng mặt",
+   "settings.savedSteps.title": "Lặp lại việc trên máy tính mà không cần AI",
+diff --git a/src/locales/zh-tw.json b/src/locales/zh-tw.json
+index c32b1a0..12c5b9e 100644
+--- a/src/locales/zh-tw.json
++++ b/src/locales/zh-tw.json
+@@ -1984,6 +1984,17 @@
+   "newLook.title": "{app} 的外觀變得更簡潔了",
+   "advancedBack.title": "進階模式回來了",
+   "advancedBack.body": "這部裝置已重新使用進階模式。隨時可在「設定 → 進階模式」中關閉。",
++  "settings.page.privacySecurity": "隱私權與安全性",
++  "settings.folderLock.group": "安全性",
++  "settings.folderLock.title": "將 Core Bot 的資料夾鎖定給這個 Windows 帳戶",
++  "settings.folderLock.subtitle": "開啟後，只有你、Windows 本身和系統管理員可以開啟或變更 Core Bot 的資料、視窗設定檔和程式。這部電腦上的其他帳戶，以及以這些帳戶身分執行的沙箱，都會被擋在外面。關閉即可讓每個資料夾恢復平常的存取權。",
++  "settings.folderLock.folder.data": "資料：機器人、聊天和金鑰",
++  "settings.folderLock.folder.profile": "視窗設定檔",
++  "settings.folderLock.folder.program": "程式",
++  "settings.folderLock.locked": "僅限你使用",
++  "settings.folderLock.open": "對其他帳戶開放",
++  "settings.folderLock.working": "正在變更資料夾存取權。大型資料夾可能需要一分鐘。",
++  "settings.folderLock.failed": "Windows 沒有讓 Core Bot 變更每個資料夾。清單會顯示每個資料夾目前的狀態。",
+   "settings.openAtLogin.title": "登入時開啟",
+   "settings.openAtLogin.subtitle": "登入這台電腦時開啟 {app}，讓你的機器人和例行工作不必手動開啟就能準備就緒。",
+   "settings.openAtLogin.failed": "無法變更。請再試一次，或檢查系統設定中的登入項目。",
+diff --git a/src/locales/zh.json b/src/locales/zh.json
+index adbfcd4..4ec925e 100644
+--- a/src/locales/zh.json
++++ b/src/locales/zh.json
+@@ -2215,6 +2215,17 @@
+   "newLook.body": "你需要的功能都还在；较不常用的可以在「设置」里搜索。",
+   "advancedBack.title": "高级模式回来了",
+   "advancedBack.body": "此设备已重新使用高级模式。随时可以在「设置 → 高级模式」中关闭。",
++  "settings.page.privacySecurity": "隐私和安全性",
++  "settings.folderLock.group": "安全性",
++  "settings.folderLock.title": "将 Core Bot 的文件夹锁定到此 Windows 账户",
++  "settings.folderLock.subtitle": "开启后，只有你、Windows 本身和管理员可以打开或更改 Core Bot 的数据、窗口配置文件和程序。这台电脑上的其他账户，以及以这些账户身份运行的沙盒，都无法访问。关闭后，每个文件夹会恢复通常的访问权限。",
++  "settings.folderLock.folder.data": "数据：机器人、聊天和密钥",
++  "settings.folderLock.folder.profile": "窗口配置文件",
++  "settings.folderLock.folder.program": "程序",
++  "settings.folderLock.locked": "仅限你使用",
++  "settings.folderLock.open": "对其他账户开放",
++  "settings.folderLock.working": "正在更改文件夹访问权限。大文件夹可能需要一分钟。",
++  "settings.folderLock.failed": "Windows 没有让 Core Bot 更改每个文件夹。列表显示每个文件夹现在的状态。",
+   "settings.openAtLogin.title": "登录时打开",
+   "settings.openAtLogin.subtitle": "你登录这台电脑时自动打开 {app}，让你的机器人和例行任务随时就绪，无需手动打开。",
+   "settings.openAtLogin.failed": "无法更改此项。请重试，或检查系统设置中的「登录项」。",
+diff --git a/src/types/ogb.d.ts b/src/types/ogb.d.ts
+index 8304968..56c29d9 100644
+--- a/src/types/ogb.d.ts
++++ b/src/types/ogb.d.ts
+@@ -539,6 +539,11 @@ const __APP_VERSION__: string;
+       openLogsFolder?(): Promise<{ folder: string; opened: boolean; error?: string }>;
+       /** This app's own login item, which opens the window. `available`: false in a build that cannot add one. */
+       openAtLogin?: { state(): Promise<{ available: boolean; on: boolean }>; set(on: boolean): Promise<{ available: boolean; on: boolean }> };
++      /** Lock the workspace, window profile and program folders to this Windows account (this computer's own page only). */
++      folderLock?: {
++        state(): Promise<{ available: boolean; on: boolean; folders: { id: string; path: string; locked: boolean }[]; failed?: string[] }>;
++        set(on: boolean): Promise<{ available: boolean; on: boolean; folders: { id: string; path: string; locked: boolean }[]; failed?: string[] }>;
++      };
+       /** Use this computer as an always-on home (this computer's own page only). Absent on an older app. */
+       alwaysOnHome?: { state(): Promise<AlwaysOnHomeState>; set(on: boolean): Promise<AlwaysOnHomeState> };
+       /** Saved keys this launch could not read (this app's own page only). `reset` asks the person, moves the unreadable

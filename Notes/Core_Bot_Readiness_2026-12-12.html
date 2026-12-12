@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Bot readiness, 12 December 2026</title>
+<style>
+:root { --bg:#ffffff; --fg:#1d1f24; --muted:#5b6170; --line:#d9dce3; --card:#f5f6f9; --good:#1f8a4c; --bad:#c2410c; --info:#2f5fd0; --warn:#a16207; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14161a; --fg:#e7e9ee; --muted:#a3a9b7; --line:#2f333c; --card:#1d2026; --good:#4ade80; --bad:#fb923c; --info:#7aa2ff; --warn:#facc15; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:28px 22px 60px; }
+h1 { font-size:1.55rem; margin:0 0 4px; } h2 { font-size:1.2rem; margin:32px 0 10px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+.meta { color:var(--muted); font-size:.92rem; }
+.summary { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 20px; margin:18px 0; }
+.summary li { margin:6px 0; }
+table { border-collapse:collapse; width:100%; margin:8px 0 14px; font-size:.92rem; }
+th, td { border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top; } th { background:var(--card); }
+code { font-family:Consolas, "Cascadia Mono", monospace; font-size:.86em; background:var(--card); padding:1px 4px; border-radius:4px; }
+svg { width:100%; height:auto; display:block; } svg text { fill:var(--fg); font-family:"Segoe UI", system-ui, sans-serif; }
+.bad { color:var(--bad); font-weight:600; } .good { color:var(--good); font-weight:600; }
+figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
+.warn { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+<h1>Core Bot readiness, 12 December 2026</h1>
+<div class="meta">Logins · GitHub CLI · Basalt tools · native execution · checked on Miku 01:55 to 02:30 against the owner's Production Readiness Repair brief · Markdown twin: <code>Core_Bot_Readiness_2026-12-12.md</code></div>
+
+<div class="summary">
+<ul>
+<li><b>“Connect your mailbox” was the wrong card, not a broken one.</b> The owner wanted to sign in to GitHub with a Google account in Docket's browser. At 01:40 Docket opened the mailbox card and wrote its own text on it asking for “the Google email and password you use to sign in to GitHub”. That card gives a bot a mailbox; Gmail needs an app password there, not the normal password, and the card says so. Connected or not, it would never have signed in to GitHub. No connect request reached the server, so the typed password was never sent.</li>
+<li><b>Fixed in Core Bot, live in the desktop app since 02:46:</b> the tool description bots read now says the mailbox card is “never a site login (use request_sign_in)”. The sign in card already lets the owner sign in on the page, or “Save a login” to Core Bot's vault for <code>fill_login</code>. Commit 377b72a, merged into dev (3e2d749).</li>
+<li><b>GitHub CLI works</b>, from the owner's keyring and through Basalt: PurpleIndustriesAI is active, and at 02:06 a Basalt bot listed the private repositories with <code>gh</code>.</li>
+<li><b>Basalt already runs real tools:</b> 36 of 45 tool calls returned results. The “text only” limit belongs to the other route, <code>Native/Basalt_ACP.py</code>.</li>
+<li><b>“This computer is unavailable” is a per bot permission</b>, chosen on the bot's screen, not a missing native host. Since 02:02 Core Bot runs as the Electron desktop app.</li>
+<li><b>Not done here:</b> Google OAuth (Core Connect, being built in another session), Core VM, Auth Sentinel, the dashboard, the installer and most acceptance tests. See the status table.</li>
+</ul>
+</div>
+
+<h2>What happened in Docket's thread</h2>
+<figure>
+<svg viewBox="0 0 980 230" role="img" aria-label="Timeline 01:34 to 02:08: browser restarted 01:35, sign in card 01:36, mailbox card used for GitHub 01:40, fill login fails 01:41, Docket declines to press Connect 01:47, last launcher log line 01:50, Electron app starts 02:02, gh runs through Basalt 02:06">
+  <line x1="40" y1="190" x2="940" y2="190" stroke="var(--line)" stroke-width="2"/>
+  <line x1="66.5" y1="186" x2="66.5" y2="194" stroke="var(--muted)"/><text x="66.5" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">01:35</text>
+  <line x1="198.8" y1="186" x2="198.8" y2="194" stroke="var(--muted)"/><text x="198.8" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">01:40</text>
+  <line x1="331.2" y1="186" x2="331.2" y2="194" stroke="var(--muted)"/><text x="331.2" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">01:45</text>
+  <line x1="463.5" y1="186" x2="463.5" y2="194" stroke="var(--muted)"/><text x="463.5" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">01:50</text>
+  <line x1="595.9" y1="186" x2="595.9" y2="194" stroke="var(--muted)"/><text x="595.9" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">01:55</text>
+  <line x1="728.2" y1="186" x2="728.2" y2="194" stroke="var(--muted)"/><text x="728.2" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">02:00</text>
+  <line x1="860.6" y1="186" x2="860.6" y2="194" stroke="var(--muted)"/><text x="860.6" y="212" font-size="11" text-anchor="middle" fill="var(--muted)">02:05</text>
+  <line x1="87.6" y1="44" x2="87.6" y2="186" stroke="var(--muted)" stroke-dasharray="3 3"/>
+  <circle cx="87.6" cy="190" r="5" fill="var(--muted)"/>
+  <text x="93.6" y="40" font-size="12" text-anchor="start" fill="var(--muted)">01:35 browser restarted</text>
+  <line x1="94.3" y1="80" x2="94.3" y2="186" stroke="var(--good)" stroke-dasharray="3 3"/>
+  <circle cx="94.3" cy="190" r="5" fill="var(--good)"/>
+  <text x="100.3" y="76" font-size="12" text-anchor="start" fill="var(--good)">01:36 request_sign_in (right card)</text>
+  <line x1="205.9" y1="116" x2="205.9" y2="186" stroke="var(--bad)" stroke-dasharray="3 3"/>
+  <circle cx="205.9" cy="190" r="5" fill="var(--bad)"/>
+  <text x="211.9" y="112" font-size="12" text-anchor="start" fill="var(--bad)">01:40 mailbox card for GitHub (wrong card)</text>
+  <line x1="228.8" y1="152" x2="228.8" y2="186" stroke="var(--warn)" stroke-dasharray="3 3"/>
+  <circle cx="228.8" cy="190" r="5" fill="var(--warn)"/>
+  <text x="234.8" y="148" font-size="12" text-anchor="start" fill="var(--warn)">01:41 fill_login: no login fields</text>
+  <line x1="409.3" y1="80" x2="409.3" y2="186" stroke="var(--good)" stroke-dasharray="3 3"/>
+  <circle cx="409.3" cy="190" r="5" fill="var(--good)"/>
+  <text x="415.3" y="76" font-size="12" text-anchor="start" fill="var(--good)">01:47 Docket declines to press Connect</text>
+  <line x1="488.7" y1="116" x2="488.7" y2="186" stroke="var(--muted)" stroke-dasharray="3 3"/>
+  <circle cx="488.7" cy="190" r="5" fill="var(--muted)"/>
+  <text x="494.7" y="112" font-size="12" text-anchor="start" fill="var(--muted)">01:50 last launcher server.log line</text>
+  <line x1="797.1" y1="152" x2="797.1" y2="186" stroke="var(--info)" stroke-dasharray="3 3"/>
+  <circle cx="797.1" cy="190" r="5" fill="var(--info)"/>
+  <text x="791.1" y="148" font-size="12" text-anchor="end" fill="var(--info)">02:02 Electron app starts</text>
+  <line x1="887.1" y1="44" x2="887.1" y2="186" stroke="var(--good)" stroke-dasharray="3 3"/>
+  <circle cx="887.1" cy="190" r="5" fill="var(--good)"/>
+  <text x="881.1" y="40" font-size="12" text-anchor="end" fill="var(--good)">02:06 gh runs through Basalt</text>
+</svg>
+<figcaption>Local time on 12 December, from <code>events/3157fcff...ndjson</code>, <code>events/60f14e3d...ndjson</code>, <code>server.log</code> and process start times.</figcaption>
+</figure>
+<table>
+<tr><th>Time</th><th>Event</th></tr>
+<tr><td>01:35:48</td><td>the owner restarted Docket's browser from the Browser panel</td></tr>
+<tr><td>01:36:03</td><td class="good">Docket calls <code>request_sign_in</code>: “tap Continue with Google, then enter the email and password yourself”</td></tr>
+<tr><td>01:40:16</td><td class="bad">asked for “a form I can type in”, Docket calls <code>request_credential</code> with <code>email</code> and its own GitHub text</td></tr>
+<tr><td>01:41:08</td><td><code>fill_login</code> on the GitHub profile page: no login fields</td></tr>
+<tr><td>01:41:11 to 01:41:19</td><td>browser tools paused while the owner held control; the turn ends on a tool error</td></tr>
+<tr><td>01:42:08, 01:47:57</td><td class="good">Docket declines to press Connect for the owner (a password submit is the owner's)</td></tr>
+<tr><td>02:02:36</td><td>Core Bot restarts as the Electron app from <code><build drive>\Build\Core_Bot_Windows_Host_20261212_verified</code></td></tr>
+<tr><td>02:06</td><td class="good">a Basalt bot runs <code>gh</code> version, account and repository list</td></tr>
+</table>
+
+<h2>Logins: which tool is for what</h2>
+<table>
+<tr><th>Need</th><th>Core Bot tool</th><th>Where the secret goes</th></tr>
+<tr><td>Sign in to a website, the owner types</td><td><code>request_sign_in</code>; the owner takes control of the bot's browser</td><td>into the page only; the sign in stays in the bot's browser profile on disk</td></tr>
+<tr><td>Keep a website login for later</td><td>“Save a login” on the sign in card, or Settings → Vault</td><td>Core Bot's vault; <code>fill_login</code> types it, and a 2FA code from a saved setup key, without the bot seeing it</td></tr>
+<tr><td>Give a bot a mailbox</td><td><code>request_credential</code> with <code>email</code></td><td>vault; Gmail, Apple and Yahoo need an app password</td></tr>
+<tr><td>GitHub repository work</td><td><code>github-cli</code> tool server running the installed <code>gh</code></td><td>the owner's keyring; the server strips <code>GH_TOKEN</code> and similar from its environment</td></tr>
+</table>
+
+<h2>GitHub CLI, checked live</h2>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td><code>Get-Command gh</code></td><td><code>C:\Program Files\GitHub CLI\gh.exe</code></td></tr>
+<tr><td><code>gh --version</code></td><td>2.103.2 (2026-10-23)</td></tr>
+<tr><td><code>gh auth status</code></td><td class="good">PurpleIndustriesAI active, keyring, scopes gist, read:org, repo, workflow</td></tr>
+<tr><td><code>gh api user --jq .login</code></td><td class="good">PurpleIndustriesAI</td></tr>
+<tr><td>through a Basalt bot at 02:06</td><td class="good">version, account and private repository list returned results</td></tr>
+</table>
+<p>The tool server (<code>CoreBotNativeTools\github_cli_mcp.py</code>, enabled for Docket only) offers three read operations with fixed arguments. Pull requests and pushes are not exposed to bots yet. Another session wrote it.</p>
+
+<h2>Basalt tool calls, live</h2>
+<figure>
+<svg viewBox="0 0 980 190" role="img" aria-label="Basalt tool calls: browser 24 returned results and 6 failed; Core Bot tools 7 and 3; GitHub CLI 5 and 0">
+  <text x="10" y="39" font-size="13">browser</text>
+  <rect x="170" y="20" width="480" height="28" fill="var(--good)"/>
+  <rect x="650" y="20" width="120" height="28" fill="var(--bad)"/>
+  <text x="778" y="39" font-size="12">24 returned, 6 failed</text>
+  <text x="10" y="85" font-size="13">Core Bot tools</text>
+  <rect x="170" y="66" width="140" height="28" fill="var(--good)"/>
+  <rect x="310" y="66" width="60" height="28" fill="var(--bad)"/>
+  <text x="378" y="85" font-size="12">7 returned, 3 failed</text>
+  <text x="10" y="131" font-size="13">GitHub CLI</text>
+  <rect x="170" y="112" width="100" height="28" fill="var(--good)"/>
+  <text x="278" y="131" font-size="12">5 returned, 0 failed</text>
+  <rect x="170" y="164" width="14" height="12" fill="var(--good)"/><text x="190" y="175" font-size="12">returned a result</text>
+  <rect x="330" y="164" width="14" height="12" fill="var(--bad)"/><text x="350" y="175" font-size="12">failed (permission gate, owner holding control, page gone)</text>
+</svg>
+<figcaption>Every qwen4 tool call in <code>V:\Core_Bot_Trial_Data\events</code> through Core Bot's OpenAI compatible engine. The 01:16 turn read 1,018,418 input tokens, 956,513 of them from Basalt's cache (94%).</figcaption>
+</figure>
+
+<h2>Change</h2>
+<table>
+<tr><th>Commit</th><th>What it does</th></tr>
+<tr><td>377b72a</td><td><code>server/drivers/agents-catalog.ts</code>: the <code>email</code> entry of <code>request_credential</code> reads “any mailbox, never a site login (use request_sign_in)”. New test <code>agents-catalog-logins.test.ts</code>. Goldens regenerated on purpose; every profile stays inside its size budget (the first wording did not, by 5 to 73 bytes).</td></tr>
+</table>
+<p>A server rule refusing the mailbox card when the bot's text mentions a sign in was dropped: it would also refuse real mailbox requests worded “the password you sign in with”.</p>
+
+<h2>Verification</h2>
+<ul>
+<li>Shared source and OpenMausBot worktree: 207 tests pass in the catalog, tool call, mailbox and setup files; budgets and goldens hold. Server type check clean.</li>
+<li><code>claude-catalog.test.ts</code> “loads extras when the instance is created” fails with and without this change.</li>
+<li>Merged into dev as 3e2d749. Dev's <code>Basalt_Context_Refusal.patch</code> is the hardened version of afe1a91 (running live), so <code>Browser_Reliability.patch</code> dropped afe1a91 and holds 8ddc676, a327956 and 377b72a. All four native patches apply in order on 551b3a8, and every patched file matches the live tree apart from the Core Bot rename.</li>
+<li>Core_Bot Python tests on the merged tree: 208 passed, 5 failed; the same 5 fail on dev alone (three Basalt connection tests, two needing Windows symlink rights).</li>
+<li class="good">Live since 02:46: Core Bot stopped at about 02:29 (the 02:02 desktop app closed with no error) and was started again at 02:44 as the branded desktop app <code><build drive>\Build\Core_Bot_Windows_Host_Branded_20261212\Core Bot.exe</code>. Its <code>resources\server</code> (built 02:23) contains this change; a fresh server build at 02:49 is identical to it, file for file.</li>
+<li class="warn">The Start Menu launcher's <code>CoreBotRuntime</code> is still the 00:33 build without this change; it matters only if Core Bot is started from the launcher instead of the desktop app.</li>
+</ul>
+
+<h2>Brief status</h2>
+<table>
+<tr><th>Brief item</th><th>State</th><th>Evidence or owner</th></tr>
+<tr><td>2 Mailbox card and credentials</td><td class="warn">cause found, fix live in the running build</td><td>no bot turn has exercised it yet</td></tr>
+<tr><td>2 GitHub must not collect Gmail</td><td class="good">fix live in the running build</td><td>377b72a, desktop app since 02:46</td></tr>
+<tr><td>3 GitHub CLI, keyring, PurpleIndustriesAI</td><td class="good">verified live (read operations)</td><td>table above</td></tr>
+<tr><td>4 Google OAuth with PKCE</td><td class="bad">not done here</td><td>Core Connect, session “Core bot browser reliability”</td></tr>
+<tr><td>5 Vault</td><td class="warn">inspected only</td><td>Settings → Vault, password manager references, 2FA keys</td></tr>
+<tr><td>6 Browser profile persistence</td><td class="warn">on disk, not restart tested</td><td><code>agent-browser-profiles</code></td></tr>
+<tr><td>7 This computer unavailable</td><td class="good">cause found: per bot permission</td><td><code>select_computer</code> answer at 01:23</td></tr>
+<tr><td>8 Basalt structured tools</td><td class="good">verified live</td><td>36 results</td></tr>
+<tr><td>8 Basalt ACP route</td><td class="bad">still text only, failing over RAC</td><td>earlier notes</td></tr>
+<tr><td>9 Core VM</td><td class="bad">not started</td><td></td></tr>
+<tr><td>10 Context fit, upload deadline</td><td class="good">verified live</td><td>live failure notes</td></tr>
+<tr><td>11 Connection dashboard</td><td class="bad">not started</td><td></td></tr>
+<tr><td>12 Auth Sentinel</td><td class="bad">not started</td><td></td></tr>
+<tr><td>13 Acceptance tests 1, 4, 5, 7, 8, 23</td><td class="good">live evidence</td><td>app running, Basalt turns, tool results, gh, cache</td></tr>
+<tr><td>13 the other 19 acceptance tests</td><td class="bad">not run</td><td></td></tr>
+</table>
+
+<h2>Follow ups</h2>
+<ul>
+<li>Check a bot asked for “a form for my GitHub login” opens the sign in card.</li>
+<li>Decide whether the Electron app or the Brave window launcher is the supported way to run Core Bot; a launcher restart replaces the Electron app.</li>
+<li>The remaining brief items need their own work, each with live checks.</li>
+</ul>
+</main>
+</body>
+</html>

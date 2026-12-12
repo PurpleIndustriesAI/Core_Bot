@@ -146,19 +146,19 @@ code{background:var(--code);padding:1px 5px;border-radius:4px;font:.88em Consola
 <p>Run on Windows with Python 3.12.10, aiohttp 3.14.1 and Node 24.24.0, on the public tree, offline. <code>Verify_Core_Bot.cmd</code> runs the same steps.</p>
 <svg viewBox="0 0 960 120" role="img" aria-label="Offline test results" class="chart">
 <text x="160" y="34" text-anchor="end" class="lbl">Python</text>
-<rect x="170" y="16" width="586" height="26" rx="3" class="pass"/>
-<rect x="756" y="16" width="54" height="26" rx="3" class="skip"/>
-<text x="820" y="34" class="val">259 pass, 24 skipped of 283</text>
+<rect x="170" y="16" width="587" height="26" rx="3" class="pass"/>
+<rect x="757" y="16" width="53" height="26" rx="3" class="skip"/>
+<text x="820" y="34" class="val">264 pass, 24 skipped of 288</text>
 <text x="160" y="84" text-anchor="end" class="lbl">JavaScript</text>
-<rect x="170" y="66" width="52" height="26" rx="3" class="pass"/>
-<text x="232" y="84" class="val">23 of 23 pass</text>
+<rect x="170" y="66" width="51" height="26" rx="3" class="pass"/>
+<text x="231" y="84" class="val">23 of 23 pass</text>
 </svg>
 <table><thead><tr><th class="">Step</th><th class="">Command</th><th class="">Result</th></tr></thead><tbody>
 <tr><td class="">Integrity</td><td class=""><code>py -3 -B Tools/Verify_Package.py</code> (start and end)</td><td class="">every file matches <code>SHA256SUMS.txt</code></td></tr>
 <tr><td class="">Generated app</td><td class=""><code>py -3 Tools/Build_App.py</code></td><td class="">built, generated files match their sources</td></tr>
 <tr><td class="">Syntax</td><td class=""><code>node --check App/dist/index.mjs</code></td><td class="">exit 0</td></tr>
 <tr><td class="">JavaScript tests</td><td class=""><code>node --test Tests/logic.test.mjs</code></td><td class="">23 of 23 pass</td></tr>
-<tr><td class="">Python tests</td><td class=""><code>py -3 -W error::ResourceWarning -m unittest discover -s Tests -v</code></td><td class="">283 run, 259 pass, 24 skipped, 0 fail, 0 error</td></tr>
+<tr><td class="">Python tests</td><td class=""><code>py -3 -W error::ResourceWarning -m unittest discover -s Tests -v</code></td><td class="">288 run, 264 pass, 24 skipped, 0 fail, 0 error</td></tr>
 </tbody></table>
 <p class="note">The 24 skips are 20 POSIX only permission and ACL fixtures, 3 symlink tests that need the Windows symlink privilege, and 1 live GitHub read that needs <code>CORE_BOT_LIVE_GH=1</code>.</p>
 <h2>Known limits</h2><ul><li>Offline tests use fixtures. They do not prove live provider, desktop or paired computer behavior.</li><li>Not claimed: full OpenMausBot port and upstream test acceptance, actual Windows acceptance of every patch, native agent tool calls through Basalt, Auth Sentinel registration, live ChatGPT Classic posts and artifact bytes, native learning, paired Remote Access Core sharing, and signed installers.</li><li>Core Bot is Windows first. The host scripts and the icon and window tools target Windows.</li><li>No installer is shipped. Setup fetches the pinned upstream source and builds it on your machine.</li><li>Some code and notes name the owner's private repositories. <code>Runtime/github_cli_mcp.py</code> reads only <code>Bot_Mind</code> and <code>Bot_Rules</code> by design.</li><li>No license is granted for the original code. See THIRD_PARTY_NOTICES.md.</li></ul>

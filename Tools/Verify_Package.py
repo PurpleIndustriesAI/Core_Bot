@@ -26,6 +26,8 @@ def verify():
         expected[name] = value
     actual = {}
     for path in ROOT.rglob('*'):
+        if path.relative_to(ROOT).parts[0] == '.git':
+            continue  # version control data of a clone, not package content
         if path.is_symlink():
             raise SystemExit('Unexpected symbolic link')
         if path.is_file() and path.name != 'SHA256SUMS.txt':

@@ -44,7 +44,7 @@ The [desktop guide](Docs/native-desktop.html) and [native source setup](Native/R
 
 ## Status and limits
 
-Offline verification at 0.6.0 on Windows with Python 3.12: 283 Python tests pass with 24 skipped (POSIX only permission fixtures, symlink creation without the Windows privilege, and one live GitHub read that runs only when `CORE_BOT_LIVE_GH=1`), and 23 Node tests pass. Those tests use fixtures. They do not prove the live integrations.
+Offline verification at 0.6.0 on Windows with Python 3.12: 288 Python tests run, 264 pass and 24 are skipped (POSIX only permission fixtures, symlink creation without the Windows privilege, and one live GitHub read that runs only when `CORE_BOT_LIVE_GH=1`), and 23 Node tests pass. Those tests use fixtures. They do not prove the live integrations.
 
 These remain separate release gates and are not claimed: the full OpenMausBot port and upstream test acceptance, actual Windows acceptance of every patch, native agent tool calls through Basalt, Auth Sentinel registration, live ChatGPT Classic posts and artifact bytes, native learning, paired Remote Access Core sharing, and signed installers on any platform. The existing advisory mailbox does not retrieve transcripts or artifacts automatically.
 

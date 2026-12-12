@@ -103,7 +103,7 @@ Run on Windows with Python 3.12.10, aiohttp 3.14.1 and Node 24.24.0, on the publ
 | Generated app | `py -3 Tools/Build_App.py` | built, no file changed |
 | Syntax | `node --check App/dist/index.mjs` | exit 0 |
 | JavaScript tests | `node --test Tests/logic.test.mjs` | 23 of 23 pass |
-| Python tests | `py -3 -W error::ResourceWarning -m unittest discover -s Tests -v` | 283 run, 259 pass, 24 skipped, 0 fail, 0 error |
+| Python tests | `py -3 -W error::ResourceWarning -m unittest discover -s Tests -v` | 288 run, 264 pass, 24 skipped, 0 fail, 0 error |
 
 The 24 skips are 20 POSIX only permission and ACL fixtures, 3 symlink tests that need the Windows symlink privilege, and 1 live GitHub read that needs `CORE_BOT_LIVE_GH=1`.
 

@@ -77,7 +77,7 @@ def start_windows_host(executable, profile, env, port, webhook_port, output, hid
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, default=ROOT.parent / 'OpenMausBot_Source')
+    parser.add_argument('--source', type=Path, default=ROOT.parent / 'Upstream_Source')
     parser.add_argument('--data-dir', type=Path)
     parser.add_argument('--port', type=int, default=5199)
     parser.add_argument('--no-browser', action='store_true')

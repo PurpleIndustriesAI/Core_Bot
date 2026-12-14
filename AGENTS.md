@@ -1,10 +1,10 @@
 # Core Bot agent instructions
 
-Read this file first. This package is Core Bot 0.6.0 native source pre release, based on the recovered 0.4.4 snapshot. The actual OpenMausBot source is the primary product target; the integration app remains a companion. It is a development candidate.
+Read this file first. This package is Core Bot 0.6.0 native source pre release, based on the recovered 0.4.4 snapshot. The actual upstream source is the primary product target; the integration app remains a companion. It is a development candidate.
 
 ## Work in this order
 
-1. If the owner's approved Bot_Mind rules vault is reachable through an authorized host, read its AGENTS.md and machine index first. Do not copy the vault into another prompt or create a second rules store. Without access, skip this step.
+1. If the owner's approved rules vault is reachable through an authorized host, read its AGENTS.md and machine index first. Do not copy the vault into another prompt or create a second rules store. Without access, skip this step.
 2. Read Native/README.md, README.md and INDEX.html. Open only the relevant code and tests. Use one focused change per task, a small context, and existing components. Do not rewrite the project.
 3. Check actual installed provider, app version, registered tools, permissions and exact runtime contracts. A CLI that prints advice is not an executing agent. Never invent a tool or a successful execution.
 4. Local inference: the owner has shown Basalt running on port 8080 with qwen4-35b-a3b. Reuse the existing private session reference, verify process identity, authentication and exact model. Do not scan keys or use a different endpoint after denial. Local text chat has no tools; native agent mode requires the exact Basalt profile and registered tools. Never send private context to the default FreeChain profile.
@@ -18,7 +18,7 @@ Read this file first. This package is Core Bot 0.6.0 native source pre release, 
 
 | Task | Read |
 | --- | --- |
-| Native OpenMausBot | Native/Prepare.py, Native/Basalt_ACP.py, Native/Launch.py, Tests/test_native_core.py |
+| Native upstream build | Native/Prepare.py, Native/Basalt_ACP.py, Native/Launch.py, Tests/test_native_core.py |
 | Grok job takeover | Native/Task_Handoff.py, Config/Task_Handoff_Example.json, Native/README.md |
 | Local chat in app | App/Backend_Source/basalt_routes.py, App/Source/index.mjs, Tests/test_basalt_connection.py |
 | Native profile and cursor | App/Source/logic.mjs, App/Source/index.mjs, Tests/logic.test.mjs |

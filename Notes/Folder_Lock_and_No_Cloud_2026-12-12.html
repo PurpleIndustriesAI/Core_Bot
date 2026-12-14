@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Folder lock switch and no MausBot Cloud (12 Dec 2026)</title>
+<title>Folder lock switch and no upstream Cloud (12 Dec 2026)</title>
 <style>
   :root { --bg:#fbfaf7; --fg:#1d1d1f; --muted:#5d5d66; --card:#ffffff; --line:#e3e1da; --accent:#6d3fd1; --ok:#1f7a45; --warn:#a15c00; --bad:#b3261e; --code:#f2f0ea; }
   @media (prefers-color-scheme: dark) { :root { --bg:#141417; --fg:#ecebf0; --muted:#a3a3ad; --card:#1d1d22; --line:#33333b; --accent:#b79cff; --ok:#5fcf8f; --warn:#f0b35a; --bad:#ff8a80; --code:#26262d; } }
@@ -37,12 +37,12 @@
 </head>
 <body>
 <main>
-<h1>Folder lock switch and no MausBot Cloud</h1>
+<h1>Folder lock switch and no upstream Cloud</h1>
 <p class="lede">Core Bot Windows host, 12 December 2026. Developer notes for <code>Native/Folder_Lock.patch</code> and the <code>cloudOffersAllowed()</code> transform.</p>
 
 <h2>In plain words</h2>
 <div class="cards">
-  <div class="card"><b class="tag">Gone</b><br>Core Bot no longer tries to sell MausBot Cloud. The "Get Core Bot updates?" email box, the Cloud offer popup, the plan slides in What's new, "Add a Cloud" in the menu and the Cloud checkout are all switched off by one change. Settings also drops "Your account: Not signed in" and "Plan &amp; billing": Core Bot now runs upstream's own open source desktop mode, which hands the page no Cloud account, plan, Cloud backup or organization controls.</div>
+  <div class="card"><b class="tag">Gone</b><br>Core Bot no longer tries to sell upstream Cloud. The "Get Core Bot updates?" email box, the Cloud offer popup, the plan slides in What's new, "Add a Cloud" in the menu and the Cloud checkout are all switched off by one change. Settings also drops "Your account: Not signed in" and "Plan &amp; billing": Core Bot now runs upstream's own open source desktop mode, which hands the page no Cloud account, plan, Cloud backup or organization controls.</div>
   <div class="card"><b class="tag">New switch</b><br><b>Settings → Privacy and security → Security → Lock Core Bot's folders to this Windows account.</b> When on, only you, Windows itself and administrators can open or change Core Bot's files. Other accounts on this PC are shut out. Turn it off and everything goes back to how it was.</div>
   <div class="card"><b class="tag">Status</b><br>Built, tested, pushed and live: Core Bot was restarted with your OK. The switch starts off; you choose when to turn it on.</div>
 </div>
@@ -102,9 +102,9 @@
 </ul>
 
 <h2>Why the Cloud dialog still showed</h2>
-<p>Earlier today the "Keep your bots working with MausBot Cloud" popup was removed by making promotions opt in (commits <code>de8536c</code> and <code>b731646</code>). The "Get Core Bot updates?" email dialog seen at 11:24 is a different path: <code>updates-consent.mjs</code> never reads the promotions flag. It asks <code>cloudOffersAllowed()</code>, the same switch upstream uses for the Cloud offer, What's new plan slides, Add a Cloud and the checkout. <code>Prepare.py</code> now makes that switch answer <code>false</code>:</p>
+<p>Earlier today the "Keep your bots working with upstream Cloud" popup was removed by making promotions opt in (commits <code>de8536c</code> and <code>b731646</code>). The "Get Core Bot updates?" email dialog seen at 11:24 is a different path: <code>updates-consent.mjs</code> never reads the promotions flag. It asks <code>cloudOffersAllowed()</code>, the same switch upstream uses for the Cloud offer, What's new plan slides, Add a Cloud and the checkout. <code>Prepare.py</code> now makes that switch answer <code>false</code>:</p>
 <pre>function cloudOffersAllowed() {
-  // Core Bot sells no MausBot Cloud: no Cloud offers, no Add a Cloud, no checkout and no update emails.
+  // Core Bot sells no upstream Cloud: no Cloud offers, no Add a Cloud, no checkout and no update emails.
   return false;
 }</pre>
 

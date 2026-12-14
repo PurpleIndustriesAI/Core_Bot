@@ -8,7 +8,7 @@ Recovered the latest located archive Core_Bot_0.4.2_Integration.zip from the own
 
 Source contracts inspected through the authenticated GitHub connector:
 
-* Command Core native SDK documentation: https://github.com/PurpleIndustriesAI/Command_Core/blob/main/docs/app-kit/getting-started.md . The documented openChat supports slotKey plus message and autoSend false, and app navigation accepts host routes.
+* Command Core native SDK documentation: https://github.com/PurpleIndustriesAI/the private host workspace/blob/main/docs/app-kit/getting-started.md . The documented openChat supports slotKey plus message and autoSend false, and app navigation accepts host routes.
 * Crew Agent Cursor manifest: https://github.com/PurpleIndustriesAI/CommandCoreApp_core_agent_cursor/blob/main/app.json . Version 0.1.7, actual route /apps/crew-agent-cursor, native MCP server and skill registration.
 * Crew Agent Cursor skill: https://github.com/PurpleIndustriesAI/CommandCoreApp_core_agent_cursor/blob/main/skills/crew-agent-cursor/SKILL.md . Requires registered status, fresh target snapshot, allowed indices, owner permissions and actual effect verification.
 * Orion Bridge source: https://github.com/PurpleIndustriesAI/CommandCoreApp_orion_bridge/blob/main/backend/routes_live.py . Existing chat and relay routes observed. No verified general artifact transport was established by this inspection.

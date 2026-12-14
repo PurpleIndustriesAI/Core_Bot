@@ -8,9 +8,9 @@ The following refs were read through authenticated GitHub source access. The pub
 
 | Repository | Observed revision | Purpose |
 |---|---|---|
-| PurpleIndustriesAI/Command_Core | 205d30edfc71009c704ccc806022287b21d3b6b4 | Host integration |
+| PurpleIndustriesAI/the private host workspace | 205d30edfc71009c704ccc806022287b21d3b6b4 | Host integration |
 | PurpleIndustriesAI/CommandCoreApp_orion_bridge | db828be7595d72f2194ee5afaffcb786c6372d88 | Bridge source snapshot, manifest 2.11.3 |
-| milind-soni/OpenMausBot | 551b3a887f8fca2b2302af36e27132512177d92e | Feature and licensing reference |
+| Upstream open source desktop (pin in `Native/Prepare.py`) | 551b3a887f8fca2b2302af36e27132512177d92e | Feature and licensing reference |
 | Tencent/WeKnora | 3e7749a8d9082336adf0e532393f3f806937426f | Retrieval architecture |
 | deepseek-ai/deepseek-harness | da0d9842537f4ce472691d53ad9467eaa5a0b0a8 | Plugin and execution architecture |
 
@@ -60,7 +60,7 @@ The Orion Bridge source snapshot has owner-gated `/status`, `/chats`, `/send`, `
 | WeKnora and DeepSeek | Architecture review, local retrieval baseline | Pinned upstream client code, dependency scans, performance and parity tests |
 | Rust | Deferred per owner | Local Rust Anything audit and migration |
 
-OpenMausBot core is a reference for roster, isolated bots, delegated work, memory and shared chats. Inspect `LICENSING.md`, `LICENSE`, `NOTICE`, `enterprise/`, `third_party/`, `server/`, `electron/`, `companion/`, `relay/`, and dependency manifests at the pinned revision before copying code. Do not assume its enterprise directory has the core license. No OpenMausBot code was copied or forked in this package, so this is an original integration candidate, not a completed upstream rebrand. Maintain all required notices and upstream author credit when incorporating permitted material. Never strip attribution to satisfy a repository history preference.
+The upstream core is a reference for roster, isolated bots, delegated work, memory and shared chats. Inspect `LICENSING.md`, `LICENSE`, `NOTICE`, `enterprise/`, `third_party/`, `server/`, `electron/`, `companion/`, `relay/`, and dependency manifests at the pinned revision before copying code. Do not assume its enterprise directory has the core license. No OpenMausBot code was copied or forked in this package, so this is an original integration candidate, not a completed upstream rebrand. Maintain all required notices and upstream author credit when incorporating permitted material. Never strip attribution to satisfy a repository history preference.
 
 ## 4. WeKnora and DeepSeek performance work
 
@@ -84,8 +84,8 @@ Remaining critical gates:
 
 ## 6. Local install and release sequence
 
-1. Use the existing private authoritative repository if one exists. No `Core_Bot` repository was found through the installed search. Command Core App Kit documentation says new apps belong in their own repository, not a new builtin. Check Cursor Origin too before creating the canonical private repo. Keep the current `Command_Core` and `CommandCoreApp_orion_bridge` unchanged until their separate host changes are reviewed.
-2. In an isolated gateway worktree, read the current Bot_Rules and Git_Rules and resolve differences with host AGENTS. Copy this package into the candidate app checkout. Use the trusted installed Python environment to run `python Tools/Export_Registry.py` then `python Tools/Build_App.py`; inspect the export. The current app source uses only the documented chat API. Test against the actual gateway before offering users the app. `command-core app install <APP_DIRECTORY>` is the documented CLI shape using the App folder; verify `command-core app --help` locally. Enable only after explicit owner trust via the normal app policy. Do not automatically grant trust. Do not alter Computer Use or desktop settings.
+1. Use the existing private authoritative repository if one exists. No `Core_Bot` repository was found through the installed search. Command Core App Kit documentation says new apps belong in their own repository, not a new builtin. Check Cursor Origin too before creating the canonical private repo. Keep the current `the private host workspace` and `CommandCoreApp_orion_bridge` unchanged until their separate host changes are reviewed.
+2. In an isolated gateway worktree, read the current private rules documents and Git_Rules and resolve differences with host AGENTS. Copy this package into the candidate app checkout. Use the trusted installed Python environment to run `python Tools/Export_Registry.py` then `python Tools/Build_App.py`; inspect the export. The current app source uses only the documented chat API. Test against the actual gateway before offering users the app. `command-core app install <APP_DIRECTORY>` is the documented CLI shape using the App folder; verify `command-core app --help` locally. Enable only after explicit owner trust via the normal app policy. Do not automatically grant trust. Do not alter Computer Use or desktop settings.
 3. Run the four README checks. Compare actual app SDK manifest validation, source build and frontend test results. Confirm provider readback via list, app ownership and send receipts, reload and stop. Record failures and rerun after a changed method. Add host registration and the bridge route in the respective owning repositories rather than duplicating provider infrastructure. No new GitHub Actions.
 4. Verify every provider listed in `Provider_Targets.json` and each backend from the live registry. For API profiles, require explicit vault credential and verified endpoint/model, not a new provider ID for each model. For hosted systems, require the authorized bridge. For unavailable candidates keep the UI disabled and state why. Do not mark a provider live simply because the registry contains it.
 5. Before a release, run actual dependency and vulnerability checks for upstream code, source and build artifact scans, OS sandbox tests and the complete performance and parity matrix. Complete the local Rust migration after baseline evidence exists. The owner requested Rust locally; no Rust tool was executed here.

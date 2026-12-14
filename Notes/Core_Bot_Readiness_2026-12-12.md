@@ -69,7 +69,7 @@ A rule in the server that refuses the mailbox card when the bot's text mentions 
 
 ## Verification
 
-* In the shared source and in the OpenMausBot worktree: 207 tests pass in the catalog, tool call, mailbox and setup files; the size budget and pinned goldens hold. Server type check clean.
+* In the shared source and in the upstream worktree: 207 tests pass in the catalog, tool call, mailbox and setup files; the size budget and pinned goldens hold. Server type check clean.
 * `server/drivers/claude-catalog.test.ts` "loads extras when the instance is created" fails with and without this change.
 * Merged into dev as 3e2d749. `Basalt_Context_Refusal.patch` on dev is the hardened version of afe1a91 (the one running live), so `Browser_Reliability.patch` dropped afe1a91 and holds 8ddc676, a327956 and 377b72a. `NATIVE_PATCHES` applies tar 8, both Basalt patches, then the browser patch; all four apply in that order on 551b3a8, and every patched file matches the live tree apart from the Core Bot rename.
 * Core_Bot Python tests on the merged tree: 208 passed, 5 failed; the same 5 fail on dev alone (three Basalt connection tests, two needing Windows symlink rights).

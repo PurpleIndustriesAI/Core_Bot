@@ -1,4 +1,4 @@
-"""Prepare a pinned, actual upstream OpenMausBot source checkout.
+"""Prepare a pinned, actual upstream source checkout.
 No dependency execution, remote write, existing workspace modification or credential copy.
 """
 from __future__ import annotations
@@ -346,7 +346,7 @@ def prepare(dest):
     ):
         shutil.copyfile(ROOT/'Native'/'Branding'/source_name,dest/output)
     shutil.copyfile(ROOT/'corebot.cmd', addon/'corebot.cmd')
-    for name in ('basalt_connection.py','basalt_remote.py','local_trial.py','transports.py','core_bot.py','github_cli_mcp.py'):
+    for name in ('basalt_connection.py','basalt_remote.py','local_trial.py','transports.py','core_bot.py'):
         shutil.copyfile(ROOT/'Runtime'/name,addon/'Runtime'/name)
     shutil.copyfile(ROOT/'Config'/'Task_Handoff_Example.json',addon/'Task_Handoff_Example.json')
     (addon/'UPSTREAM.json').write_text(json.dumps({'revision':REVISION,'source':UPSTREAM,'patches':EXPECTED,'edition':'oss','native_build_verified':False},indent=2)+'\n',encoding='utf-8')
@@ -361,7 +361,7 @@ def prepare(dest):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('destination',nargs='?',type=Path,default=ROOT.parent/'OpenMausBot_Source')
+    p.add_argument('destination',nargs='?',type=Path,default=ROOT.parent/'Upstream_Source')
     a=p.parse_args()
     try: prepare(a.destination)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as e:

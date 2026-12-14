@@ -29,7 +29,7 @@
 
 <div class="summary">
 <p><strong>In plain words.</strong> Docket, running Qwen4 35B A3B on Basalt, was asked to do GitHub work. It raised a "Connect your mailbox" card that read like a GitHub sign in, then waited five minutes in line for the desktop to look for a shell it did not have. The model was not the problem: Core Bot never told it which tools it really had, which tool fits which job, or who held the desktop and why.</p>
-<p>Now every bot turn is told those facts by the running app (Core Awareness). A task record moves only on real tool results (the task ledger). A bot that stops using the desktop while others wait loses its place (the idle lease). A mailbox card can only be raised for mail. Bots can read the Bot_Mind and Bot_Rules repositories through the GitHub CLI tool. The owner sees all of it in a new Connection and reliability panel in Settings.</p>
+<p>Now every bot turn is told those facts by the running app (Core Awareness). A task record moves only on real tool results (the task ledger). A bot that stops using the desktop while others wait loses its place (the idle lease). A mailbox card can only be raised for mail. Bots can read the the private rules vault and the private rules repository repositories through the GitHub CLI tool. The owner sees all of it in a new Connection and reliability panel in Settings.</p>
 <p><strong>Where it stands.</strong> Installed in the running app at 14:52 on 12 December. The same install fixed a separate fault: Claude turns had been failing because the host lacked its native add-on folder. The live GitHub test on Docket still waits for the owner to allow a CLI sign in.</p>
 </div>
 
@@ -86,7 +86,7 @@
 <table>
 <tr><th>Cause</th><th>Fix</th></tr>
 <tr><td>No runtime capability registry: the model was never told its model, computer, mounted and failed tool servers, or which tool to use.</td><td>Core Awareness sections built from live state, plus a deterministic router.</td></tr>
-<tr><td>The GitHub tool could not read files.</td><td><code>gh_read_file</code> and <code>gh_list_dir</code> for Bot_Mind and Bot_Rules only.</td></tr>
+<tr><td>The GitHub tool could not read files.</td><td><code>gh_read_file</code> and <code>gh_list_dir</code> for the private rules vault and the private rules repository only.</td></tr>
 <tr><td>Surface text promised a desktop shell that does not exist.</td><td>"Commands only in a shell of your own, never a terminal window opened on the desktop."</td></tr>
 <tr><td>The desktop seat had no heartbeat.</td><td>Idle lease: 3 minutes without a desktop call while someone waits.</td></tr>
 <tr><td>The mailbox card took its purpose from free text.</td><td>Typed <code>purpose</code>; only <code>mail</code> makes a card. The card's own words lead.</td></tr>
@@ -130,7 +130,7 @@
 <tr><td>Native patch</td><td class="ok">applies cleanly to the pinned source after the rebrand; native patch tests 4 OK; Python suite 253 OK (24 skipped)</td></tr>
 <tr><td>Staged build on the live source tree</td><td class="ok">three hand merged hunks (goldens, mail lines, German text had moved on); server <code>tsc</code> clean; bundle and UI built; same 163 server files and UI layout as the running host</td></tr>
 <tr><td>Staged server, headless, empty data folder</td><td class="ok">health 200; report before the review fixes: GitHub CLI ok, Core Connect ok, Auth Sentinel ok, Core VM not configured, 34 engines, 50 built in tools, 1,048 byte routing section; after the fixes a bare loopback call gets 403</td></tr>
-<tr><td>GitHub tool, deployed copy</td><td class="ok">five tools; gh 2.103.2; account PurpleIndustriesAI; Bot_Rules listing 43 lines; README 7,149 characters; <code>rules.json</code> (245,771 bytes) in 8 pages matching its blob hash; <code>PurpleIndustriesAI/Core_Bot</code> and <code>../x.md</code> refused</td></tr>
+<tr><td>GitHub tool, deployed copy</td><td class="ok">five tools; gh 2.103.2; account PurpleIndustriesAI; the private rules repository listing 43 lines; README 7,149 characters; <code>rules.json</code> (245,771 bytes) in 8 pages matching its blob hash; <code>PurpleIndustriesAI/Core_Bot</code> and <code>../x.md</code> refused</td></tr>
 <tr><td>Install script</td><td class="ok">install, stamp without a byte order mark, rollback, bad input refused before anything moves, full restore when a file is locked mid swap</td></tr>
 </table>
 <h3>Basalt prompt cache</h3>
@@ -217,7 +217,7 @@
 <p>The canonical start is the Start menu <code>Core Bot.lnk</code>: pythonw runs <code>Start_Menu_Launcher\Core_Bot_Launcher.pyw --desktop</code>, which reads <code>Native_Windows_Host.json</code> and starts <code>Core Bot.exe</code> with its own profile, <code>OMB_DATA_DIR</code>, port 5199 and webhook port 8800. Electron's single instance lock and the data folder lease keep one instance per profile.</p>
 <table>
 <tr><th>Finding</th><th>Risk</th><th>Proposed fix (owner's approval)</th></tr>
-<tr><td><code>Programs\Electron.lnk</code> retargeted to <code>Core Bot.exe</code> at 02:48:56 by an unknown writer; the <code>openmausbot</code> protocol handler also starts it; both without profile or data folder.</td><td class="no">A second, empty Core Bot on <code>%APPDATA%\Core Bot</code>, port 8799.</td><td>Delete or retarget <code>Electron.lnk</code>; register <code>openmausbot</code> through the launcher.</td></tr>
+<tr><td><code>Programs\Electron.lnk</code> retargeted to <code>Core Bot.exe</code> at 02:48:56 by an unknown writer; the upstream protocol handler also starts it; both without profile or data folder.</td><td class="no">A second, empty Core Bot on <code>%APPDATA%\Core Bot</code>, port 8799.</td><td>Delete or retarget <code>Electron.lnk</code>; register <code>openmausbot</code> through the launcher.</td></tr>
 <tr><td>01:57 "cannot acquire its data-directory lease" dialog.</td><td>None in normal use: a smoke run on exFAT D: (no hard links).</td><td>Keep smoke runs on NTFS.</td></tr>
 <tr><td>Brave app shortcuts only open port 5199; <code>Core Bot Sign In.lnk</code> does nothing in native mode.</td><td>Confusion.</td><td>Retire them.</td></tr>
 <tr><td>Every build reports 0.1.199 with no commit.</td><td>Builds told apart only by hashes.</td><td>Fixed by the build stamp.</td></tr>

@@ -34,7 +34,7 @@ The owner can grant the native GitHub CLI integration to a particular bot. It us
 
 Use these tools for the listed GitHub operations. They run without opening GitHub or asking for a browser sign in. The repository tool returns names from the CLI output and omits repository descriptions so the whole list fits in the conversation.
 
-For a separately authorized bot, add a connection under a unique name in the workspace’s documented `config.json` MCP section while the workspace is stopped. Use the verified Python and GitHub CLI executable paths, the installed `github_cli_mcp.py` path, and that bot’s exact ID in the `bot` field. The Windows host reads this configuration at startup. Use Core Bot’s integration settings to disable a connection when access should end.
+For a separately authorized bot, add a connection under a unique name in the workspace’s documented `config.json` MCP section while the workspace is stopped. Use the verified executable paths and that bot’s exact ID in the `bot` field. The Windows host reads this configuration at startup. Use Core Bot’s integration settings to disable a connection when access should end.
 
 ## Build and recovery
 

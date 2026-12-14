@@ -25,7 +25,7 @@ Where it stands: installed in the running app at 14:52 on 12 December. The same 
 ## Root causes
 
 1. **No runtime capability registry.** The prompt described tools in general terms. Nothing said, from live state, which model and computer this turn had, which tool servers were mounted or had failed, or which tool to use for GitHub, git, files, a terminal, a VM, mail or a website.
-2. **The GitHub tool could not read files.** It offered only version, account and repository list, so reading Bot_Mind and Bot_Rules led the model to look for a shell.
+2. **The GitHub tool could not read files.** It offered only version, account and repository list, so reading the private rules vault and the private rules repository led the model to look for a shell.
 3. **A promise of a shell that did not exist.** The OpenAI compatible engine has no shell tool, yet the surface text routed "shell" to the desktop tools.
 4. **The desktop seat had no heartbeat.** A turn held the seat until it ended, however long it went without using it.
 5. **The mailbox card took its purpose from free text.** Nothing typed said what the card was for, and the bot's own words led the description.
@@ -38,7 +38,7 @@ Where it stands: installed in the running app at 14:52 on 12 December. The same 
 |---|---|---|
 | Core Awareness | Two prompt sections built from runtime state. `core-routing` (stable half, so the cached prefix holds) is a routing table for GitHub, git, terminal, mail and websites, written from the tools actually mounted; it says a denial is final. `core-awareness` (volatile half) names the bot, model, engine, whether inference runs on the owner's hardware, the computer this turn, Windows limits, mounted families and servers, servers that failed and why, denials and approval mode. A per turn line in front of the message carries open owner cards (flagging any older than 6 h as stale) and the previous task's state. | `server/core-awareness.ts`, `server/index.ts`, `server/system-prompt.ts` |
 | Router | `routeOperation` is deterministic: the same context always gives the same answer. GitHub goes to the github-cli tools and never needs a browser, mailbox, desktop or VM; `vm_exec` is offered only on a Linux VM and never as a Windows shell. | `server/core-awareness.ts` |
-| GitHub tool | `gh_read_file` and `gh_list_dir` for `PurpleIndustriesAI/Bot_Mind` and `PurpleIndustriesAI/Bot_Rules` only. Strict path rules, secret like names refused, account checked on every call, token variables stripped, hidden console, files up to 1 MB read in 32 KB pages with a footer naming the next offset. Audit records the operation and repository, never paths or content. | `Runtime/github_cli_mcp.py`, `Tests/test_github_cli_mcp.py` |
+| GitHub tool | `gh_read_file` and `gh_list_dir` for two owner-allowlisted private repositories only. Strict path rules, secret like names refused, account checked on every call, token variables stripped, hidden console, files up to 1 MB read in 32 KB pages with a footer naming the next offset. Audit records the operation and repository, never paths or content. | `Runtime/github_cli_mcp.py`, `Tests/test_github_cli_mcp.py` |
 | Desktop queue | Each call on the seat is the holder's heartbeat. A holder that makes no call for 3 minutes while another turn waits loses the seat and rejoins the line at the back. A person's hold is never touched. `OMB_COMPUTER_IDLE_LEASE_MS` changes the lease; 0 turns it off. Waiter start times are tracked for the panel. | `server/turn-resources.ts`, `server/index.ts` |
 | Surface text | "Desktop apps and files → this computer tools; commands only in a shell of your own, never a terminal window opened on the desktop." | `server/surface.ts` |
 | Mailbox card | `request_credential` takes a typed `purpose`. With `credential_id` email the server makes a card only for `purpose: mail`; `github` points to the GitHub CLI tools, `website_sign_in` to `request_sign_in`, and a missing purpose is refused with the reason. The card's own words now lead ("never a website or GitHub sign in"), and the bot's reason follows in quotes. | `server/host/secret-cards.ts`, `server/drivers/agents-catalog.ts`, `server/drivers/agents-call.ts`, `server/email/*` |
@@ -61,7 +61,7 @@ Where it stands: installed in the running app at 14:52 on 12 December. The same 
 | Native patch | `Core_Awareness.patch` applies cleanly to the pinned source after the rebrand; `Tests/test_native_patches.py` 4 OK; full Python suite 253 OK (24 skipped) |
 | Staged build on the live source tree | applies with three hand merged hunks (catalog goldens, mail instruction lines and German text had moved on); server `tsc` clean; server bundle and web UI built; same 163 server files and UI layout as the running host |
 | Staged server, headless, empty data folder, spare ports | health 200; before the review fixes the report answered 200 with GitHub CLI ok, Core Connect ok, Auth Sentinel ok, Core VM not configured, 34 engines, 50 built in tools, and a 1,048 byte routing section; after the fixes a bare loopback call gets 403 |
-| GitHub tool, deployed copy, over stdio | five tools; gh 2.103.2; account PurpleIndustriesAI; Bot_Rules listing 43 lines; README 7,149 characters; `_Machine_Index/rules.json` (245,771 bytes) read in 8 pages matching its blob hash; `PurpleIndustriesAI/Core_Bot` and `../x.md` refused |
+| GitHub tool, deployed copy, over stdio | five tools; gh 2.103.2; account PurpleIndustriesAI; the private rules repository listing 43 lines; README 7,149 characters; `_Machine_Index/rules.json` (245,771 bytes) read in 8 pages matching its blob hash; `PurpleIndustriesAI/Core_Bot` and `../x.md` refused |
 | Install script | install, stamp without a byte order mark, rollback, refusal of bad input before anything moves, and full restore when a file is locked mid swap |
 
 ### Basalt prompt cache
@@ -129,7 +129,7 @@ The canonical start is the Start menu `Core Bot.lnk`, which runs `Start_Menu_Lau
 
 | Finding | Risk | Proposed fix (needs the owner's approval) |
 |---|---|---|
-| `Programs\Electron.lnk` was retargeted to `Core Bot.exe` at 02:48:56 by an unknown writer, and the `openmausbot` protocol handler also starts it, both without the profile or data folder. | A second, empty Core Bot on `%APPDATA%\Core Bot` and port 8799. | Delete or retarget `Electron.lnk`; register `openmausbot` through the launcher. |
+| `Programs\Electron.lnk` was retargeted to `Core Bot.exe` at 02:48:56 by an unknown writer, and the upstream protocol handler also starts it, both without the profile or data folder. | A second, empty Core Bot on `%APPDATA%\Core Bot` and port 8799. | Delete or retarget `Electron.lnk`; register `openmausbot` through the launcher. |
 | The 01:57 "cannot acquire its data-directory lease" dialog. | None in normal use: a smoke run on exFAT D:, which has no hard links. | Keep smoke runs on NTFS. |
 | Brave app shortcuts only open port 5199; `Core Bot Sign In.lnk` does nothing in native mode. | Confusion. | Retire them. |
 | Every build reports version 0.1.199 with no commit. | The running build can only be told apart by file hashes. | Fixed by the build stamp. |

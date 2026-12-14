@@ -1,6 +1,6 @@
 # Security Overrides
 
-Core Bot applies these changes to each new OpenMausBot checkout. `Prepare.py` calls `Apply_Security_Overrides.py` after it stages the source.
+Core Bot applies these changes to each new upstream checkout. `Prepare.py` calls `Apply_Security_Overrides.py` after it stages the source.
 
 ## Changes
 

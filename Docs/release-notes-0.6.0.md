@@ -4,7 +4,7 @@
 
 ## In plain words
 
-Core Bot is a private workspace for AI bots on your own Windows computer. It is built on an open source app, OpenMausBot, and uses a model server called Basalt that runs on your own hardware, so your work stays with you. This release collects the work of the last two days: 34 changes plus 9 merges.
+Core Bot is a self-hosted workspace for AI bots on your own Windows computer. It is built on a pinned open source desktop and uses a model server called Basalt that runs on your own hardware, so your work stays with you. This release collects the work of the last two days: 34 changes plus 9 merges.
 
 What you get: Core Bot no longer offers or needs any cloud account. A new Settings switch locks its folders to your Windows account. Every bot turn knows which tools it may use and what state it is in. Long chats fit the local model's memory window instead of failing. Several freezes are gone, and saved secrets are masked in notifications.
 
@@ -12,7 +12,7 @@ It is marked a pre release because the checks that matter most for a stable rele
 
 ### Words used here
 
-* **Patch**: a file that lists exact edits to another project's source. Setup applies these to the OpenMausBot source on your computer.
+* **Patch**: a file that lists exact edits to another project's source. Setup applies these to the upstream source on your computer.
 * **Basalt**: the local model server, serving `qwen4-35b-a3b` at `127.0.0.1:8080` or through a paired connection.
 * **Remote Access Core (RAC)**: the paired private connection that lets one computer use another computer's Basalt.
 * **Context window**: how much text a model can read at once. Basalt behind RAC refused requests over a 32,768 token window when this work began, and the paired host now declares 102,400.
@@ -22,9 +22,9 @@ It is marked a pre release because the checks that matter most for a stable rele
 
 | Area | What changed for you | Files |
 | --- | --- | --- |
-| No Cloud | No MausBot Cloud offers, sign up prompts, account pages or bridges. Promotional messages stay off until you turn them on. | Native/Prepare.py, Tests/test_core_bot_no_cloud.py |
+| No Cloud | No upstream Cloud offers, sign up prompts, account pages or bridges. Promotional messages stay off until you turn them on. | Native/Prepare.py, Tests/test_core_bot_no_cloud.py |
 | Folder lock | One Settings switch keeps Core Bot's folders to your Windows account, SYSTEM and Administrators, and shows each folder's real state. | Native/Folder_Lock.patch, Tests/test_folder_lock_patch.py |
-| Core Awareness | Each bot turn carries a tool routing table and the facts of that turn. A task ledger moved only by runtime events, an idle lease on the shared desktop seat, and an owner only reliability report. | Native/Core_Awareness.patch, Runtime/github_cli_mcp.py |
+| Core Awareness | Each bot turn carries a tool routing table and the facts of that turn. A task ledger moved only by runtime events, an idle lease on the shared desktop seat, and an owner only reliability report. | Native/Core_Awareness.patch |
 | Basalt | Long chats fit the local model's real context window, a refused oversized request is retried smaller, and images can go through the model, Windows OCR or OpenCV. | Native/Basalt_Context_Refusal.patch, Native/Basalt_Model_Catalog.patch, Native/Basalt_Vision_Relay.py |
 | Engine menu | Every connected engine shows in the model menu with its own icon, including engines without a brand mark. | Native/Engine_Listing.patch |
 | Browser reliability | Typing survives a server freeze, uploads have a deadline, and engine lookups read each PATH folder once instead of hundreds of times. | Native/Browser_Reliability.patch, Native/Laptop_Preflight.py |
@@ -86,7 +86,7 @@ Milestones:
 | 12 Dec 00:57 | Basalt vision options: OCR and OpenCV relay |
 | 12 Dec 06:33 | Core Bot host branding and the pentagon icon |
 | 12 Dec 07:32 | Core Awareness patch, task ledger and GitHub file reader |
-| 12 Dec 11:40 | Core Bot sells no MausBot Cloud |
+| 12 Dec 11:40 | Core Bot sells no upstream Cloud |
 | 12 Dec 11:46 | Settings switch that locks Core Bot's folders to your Windows account |
 | 12 Dec 12:01 | Event path stall and notification masking patches |
 | 12 Dec 14:48 | Open source desktop with no Cloud bridges |
@@ -110,10 +110,9 @@ The 24 skips are 20 POSIX only permission and ACL fixtures, 3 symlink tests that
 ## Known limits
 
 * Offline tests use fixtures. They do not prove live provider, desktop or paired computer behavior.
-* Not claimed: full OpenMausBot port and upstream test acceptance, actual Windows acceptance of every patch, native agent tool calls through Basalt, Auth Sentinel registration, live ChatGPT Classic posts and artifact bytes, native learning, paired Remote Access Core sharing, and signed installers.
+* Not claimed: full upstream port and upstream test acceptance, actual Windows acceptance of every patch, native agent tool calls through Basalt, Auth Sentinel registration, live ChatGPT Classic posts and artifact bytes, native learning, paired Remote Access Core sharing, and signed installers.
 * Core Bot is Windows first. The host scripts and the icon and window tools target Windows.
 * No installer is shipped. Setup fetches the pinned upstream source and builds it on your machine.
-* Some code and notes name the owner's private repositories. `Runtime/github_cli_mcp.py` reads only `Bot_Mind` and `Bot_Rules` by design.
 * No license is granted for the original code. See THIRD_PARTY_NOTICES.md.
 
 ## Install and check the download

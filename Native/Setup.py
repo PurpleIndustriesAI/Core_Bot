@@ -1,4 +1,4 @@
-"""Guided setup of the actual pinned OpenMausBot source, with explicit dependency approval."""
+"""Guided setup of the actual pinned upstream source, with explicit dependency approval."""
 from __future__ import annotations
 import os
 from pathlib import Path
@@ -10,14 +10,14 @@ from Launch import trial_env
 
 
 def main():
-    source = ROOT.parent / 'OpenMausBot_Source'
+    source = ROOT.parent / 'Upstream_Source'
     node, pnpm = shutil.which('node'), shutil.which('pnpm')
     if not node or int(subprocess.check_output([node,'--version'],text=True,timeout=10).strip().split('.')[0][1:])<24:
         raise RuntimeError('Install Node 24 or newer from nodejs.org first.')
     if not pnpm or subprocess.check_output([pnpm,'--version'],text=True,timeout=30).strip()!='10.33.0':
         raise RuntimeError('Install the pinned pnpm 10.33.0 from pnpm.io first.')
     if not source.exists():
-        if input('Fetch pinned public OpenMausBot source into a new folder? Type FETCH: ').strip()!='FETCH': return
+        if input('Fetch pinned public upstream source into a new folder? Type FETCH: ').strip()!='FETCH': return
         prepare(source)
     # A prior partial checkout must never be silently reused.
     marker=source/'Core_Bot_Addon'/'UPSTREAM.json'

@@ -4,11 +4,12 @@
 
 Public repository privacy and security clean up. History before this commit still contains the details removed here.
 
+* Public naming and privacy pass: "local first" wording is gone from the README and release notes, the upstream project is referred to generically ("the pinned upstream source") across `README.md`, `AGENTS.md`, `Docs/`, `Notes/` and `INDEX.html`, and the owner's private repository names no longer appear in prose. `Runtime/github_cli_mcp.py` and `Tests/test_github_cli_mcp.py` are removed from the public tree (the owner scoped GitHub reader stays in the owner's private deployment), `Native/Prepare.py` no longer copies it, and `Docs/windows-host-and-github.md` drops its install instructions. `Native/OpenMausBot.patch` is renamed `Native/Instance_Fleets.patch`, `Config/OpenMausBot_Engines.json` is renamed `Config/Upstream_Engines.json`, `Config/Command_Core_MCP.json` is renamed `Config/Host_MCP.json`, and the default prepared source folder is `Upstream_Source`. Legal attribution stays in `THIRD_PARTY_NOTICES.md` and the README license paragraph; functional references inside `Native/*.patch` and the `Native/Prepare.py` upstream pins stay, because the patches must apply to the upstream source unchanged.
 * Privacy clean up for the public repository: device models, a host name, a drive label and local drive paths are replaced by generic words or placeholders (`<DATA_ROOT>`, `<BUILD_ROOT>`, `<STAGE_ROOT>`) in `Notes/`, `Docs/`, `Bridge/`, `Native/Swap_Host_Build.ps1` and two patch comments. `Native/Swap_Host_Build.ps1` now defaults `-ArchiveRoot` to an `archive` folder beside the host folder. `Bridge/chatgpt_bridge_responder.py` has no built in drive label: set `CORE_BOT_BRIDGE_DRIVE_LABEL` (letters, digits, space, dot, underscore, hyphen) or pass `--root`.
 * `Native/Basalt_Vision_Relay.py` now refuses a request whose Host header does not name the loopback server (blocks DNS rebinding), any request that carries an Origin header (a web page), and a POST that is not `application/json`. It allows 8 requests at once, drops a client that stalls for 60 seconds, answers a garbled Content-Length with 400, does not follow upstream redirects (the Authorization header never leaves for another address, the redirect becomes a 502), ignores proxy settings in the environment, accepts only an `http` or `https` upstream, and caps decoded images at 50 million pixels so one small file cannot allocate gigabytes.
 * `Native/Deliver_Remote_Basalt_Key.py` creates the key file empty, sets its owner only ACL, and only then writes the key, so the key is never on disk with inherited access. A failed ACL step leaves no file behind. `end` (in `Runtime/basalt_remote.py`) now also removes `session.key.tmp` and `session.json.tmp`.
 * `Bridge/chatgpt_bridge_responder.py` rejects every message from the RAC link unless `--expect-fp` names the expected sender. Before, leaving it out accepted any paired sender. Messages stay data only.
-* Tests: `Tests/test_public_privacy.py` fails when a private name, device model, personal path or real looking email address appears in a text file, `Tests/test_basalt_vision_relay_http.py` runs the relay against a stub upstream, `Tests/test_key_and_bridge_hardening.py` and `Tests/test_bridge_drive_label.py` cover the key file, session end and responder, and `Tests/test_swap_host_build.py` covers the default archive root. 310 Python tests, 286 pass and 24 skipped on Windows with Python 3.12; the 23 Node logic tests pass.
+* Tests: `Tests/test_public_privacy.py` fails when a private name, device model, personal path or real looking email address appears in a text file, `Tests/test_basalt_vision_relay_http.py` runs the relay against a stub upstream, `Tests/test_key_and_bridge_hardening.py` and `Tests/test_bridge_drive_label.py` cover the key file, session end and responder, and `Tests/test_swap_host_build.py` covers the default archive root. 287 Python tests, 264 pass and 23 skipped on Windows with Python 3.12; the 23 Node logic tests pass.
 
 ## 0.6.0 (2026-12-12)
 
@@ -18,8 +19,8 @@ This is a development release. The release gates listed in `README.md` (full ups
 
 ### No Cloud, and the open source desktop
 
-* Core Bot sells no MausBot Cloud. `Native/Prepare.py` makes upstream's `cloudOffersAllowed()` answer `false` (`CLOUD_OFFERS_OLD` / `CLOUD_OFFERS_NEW` in the `DESKTOP_MAIN` transform). That one switch gates the "Get Core Bot updates?" email sign up, the Cloud offer popup, the What's new plan slides, Add a Cloud in the app menu and the Cloud checkout. `Tests/test_core_bot_no_cloud.py`.
-* Core Bot runs upstream's open source desktop: `Native/Prepare.py` stops main passing `--omb-company-desktop=1` to its pages (`COMPANY_DESKTOP_OLD` / `COMPANY_DESKTOP_NEW`, all 3 places). That flag handed every page the MausBot Cloud bridges: Cloud account, Plan and billing, Cloud backups, organization, send to Cloud and places together. Settings no longer shows "Your account: Not signed in" or "Plan & billing".
+* Core Bot sells no upstream Cloud. `Native/Prepare.py` makes upstream's `cloudOffersAllowed()` answer `false` (`CLOUD_OFFERS_OLD` / `CLOUD_OFFERS_NEW` in the `DESKTOP_MAIN` transform). That one switch gates the "Get Core Bot updates?" email sign up, the Cloud offer popup, the What's new plan slides, Add a Cloud in the app menu and the Cloud checkout. `Tests/test_core_bot_no_cloud.py`.
+* Core Bot runs upstream's open source desktop: `Native/Prepare.py` stops main passing `--omb-company-desktop=1` to its pages (`COMPANY_DESKTOP_OLD` / `COMPANY_DESKTOP_NEW`, all 3 places). That flag handed every page the upstream Cloud bridges: Cloud account, Plan and billing, Cloud backups, organization, send to Cloud and places together. Settings no longer shows "Your account: Not signed in" or "Plan & billing".
 * The server reports Promotional messages as off until the owner turns them on. The page read the setting from the server, which treated an unset value as on, so the Cloud offer still showed. `server/index.ts` is now pinned and patched the same way as the page.
 * `Native/Launch.py` sets `OMB_DISABLE_ANNOUNCEMENTS=1` beside the other privacy switches.
 * Windows host branding: the host is staged as Core Bot with the black face pentagon icon and the Pentagon body option. `Native/Prepare.py` names Core Bot on the startup screen, the window title, the sharing tray tooltip and the screen lease message. Every patched upstream file stays pinned by blob id. Artwork and its generator are in `Native/Branding/`. This replaces the earlier launcher artwork taken from upstream.
@@ -30,10 +31,10 @@ This is a development release. The release gates listed in `README.md` (full ups
 
 * Add `Native/Folder_Lock.patch`: Settings, Privacy and security, Security, "Lock Core Bot's folders to this Windows account". When on, the workspace, window profile and (packaged) program folder keep only this account, SYSTEM and Administrators; off resets each folder to its inherited access. icacls runs hidden with a fixed argument list and no shell, only from this computer's own page and a real click; drive roots, the home folder and Windows are refused. Each folder's real state shows under the switch. `Tests/test_folder_lock_patch.py`, plus 8 node tests inside the patch.
 * `Native/Folder_Lock.patch` keeps the app's wording and translation checks green: the 11 folder lock strings are translated into all 18 language packs with their `source-hashes.json` entries, the English copy says "data" instead of "workspace" (`words.test.ts`), and `shared/settings-places.ts` is regenerated for the Privacy and security page. Against the same tree without the patch it adds no vitest failure and fixes two that were already failing (`settings-places.test.ts`, `SettingsModal.keys.dom.test.ts`). `Tests/test_folder_lock_patch.py` checks all three.
-* Add `Native/Event_Path_Stall.patch` (OpenMausBot 8201e1c). It removes a 10 s main thread freeze: assignment progress, which runs for every runtime event, now reads only the event thread's open rows through the existing index, and secret masking keeps one frozen value list per bot until the Vault changes, retrying an unreadable Vault file at most once a second.
-* Add `Native/Notification_Masking.patch` (OpenMausBot d6b4892). Saved values are masked in every notification before it is kept, put in an inbox or sent to a screen or phone, and before any preview cut. A fixture run had found a saved value in the stored "finished" notification. Both patches go at the end of `NATIVE_PATCHES` and touch no file another patch on the list touches. Details and measurements: `Notes/Event_Path_Stall_2026-12-12`.
+* Add `Native/Event_Path_Stall.patch` (upstream 8201e1c). It removes a 10 s main thread freeze: assignment progress, which runs for every runtime event, now reads only the event thread's open rows through the existing index, and secret masking keeps one frozen value list per bot until the Vault changes, retrying an unreadable Vault file at most once a second.
+* Add `Native/Notification_Masking.patch` (upstream d6b4892). Saved values are masked in every notification before it is kept, put in an inbox or sent to a screen or phone, and before any preview cut. A fixture run had found a saved value in the stored "finished" notification. Both patches go at the end of `NATIVE_PATCHES` and touch no file another patch on the list touches. Details and measurements: `Notes/Event_Path_Stall_2026-12-12`.
 * Security review of the Core Awareness change (no critical findings): the task ledger drops parked tasks after 14 days and keeps no text from mail, credential or browser tools; the reliability report is readable only from the desktop window or a signed in admin session, not by a bot's shell; probes accept literal loopback and private addresses only.
-* `Native/Browser_Reliability.patch` ends at OpenMausBot 377b72a. It makes the mailbox card (`request_credential` with `email`) say it is never a site login and send bots to `request_sign_in`, after a bot used it to collect a Google password for a GitHub sign in.
+* `Native/Browser_Reliability.patch` ends at upstream 377b72a. It makes the mailbox card (`request_credential` with `email`) say it is never a site login and send bots to `request_sign_in`, after a bot used it to collect a Google password for a GitHub sign in.
 * Add `Notes/Folder_Lock_and_No_Cloud_2026-12-12` (Markdown and HTML): why the email dialog survived the promotions fix, how the lock works, verification, live state, limits and rollback.
 
 ### Core Awareness
@@ -44,7 +45,7 @@ This is a development release. The release gates listed in `README.md` (full ups
 * `request_credential` takes a typed `purpose`. A mailbox card is made only for `purpose: mail`; GitHub and website purposes are refused with the right tool to use. The card's own description now leads, with the bot's reason quoted after it.
 * The local computer surface text no longer promises a desktop shell: commands run only in a shell of the bot's own.
 * Add an owner only reliability report (`GET /api/core-awareness/reliability`) and a Connection and reliability panel in Settings, App: version, source commit, engines, tool servers, GitHub CLI, Core Connect, Auth Sentinel and Core VM status, desktop seats and waits, open owner cards, tasks and recent failures.
-* `Runtime/github_cli_mcp.py` is now under version control and gains `gh_read_file` and `gh_list_dir`. They read the owner's private `Bot_Mind` and `Bot_Rules` repositories only: strict paths, secret like names refused, account checked on each call, 1 MB files in 32 KB pages, audit without paths or content. `Tests/test_github_cli_mcp.py`.
+* `Runtime/github_cli_mcp.py` is now under version control and gains `gh_read_file` and `gh_list_dir`. They read only two owner-allowlisted private repositories: strict paths, secret like names refused, account checked on each call, 1 MB files in 32 KB pages, audit without paths or content. `Tests/test_github_cli_mcp.py`.
 * Add `Notes/Core_Awareness_2026-12-12` (Markdown and HTML): root cause, changes, verification, security review, launch audit and rollback.
 
 ### Windows host install and rollback
@@ -67,14 +68,14 @@ This is a development release. The release gates listed in `README.md` (full ups
 
 ### Engine listing
 
-* Add `Native/Engine_Listing.patch` (OpenMausBot 9eae1e3). The pills at the top of the model menu list every connected engine, not only the three that report usage, so Antigravity, Kimi and Basalt appear there too, each with its own icon and "usage not reported".
+* Add `Native/Engine_Listing.patch` (upstream 9eae1e3). The pills at the top of the model menu list every connected engine, not only the three that report usage, so Antigravity, Kimi and Basalt appear there too, each with its own icon and "usage not reported".
 * Add the `basalt` icon preset (a dark honeycomb with an orange centre) and name it in the Basalt fleet entry in `Native/Prepare.py`. `Tests/test_native_patches.py` checks that the icon comes from a listed patch.
-* Fix: engines without a brand mark (FreeChain API, Basalt Vision via RAC) showed only an "O" in their pill. The pill now holds every mark in a fixed 14 px box (OpenMausBot 10ee02f, folded into `Native/Engine_Listing.patch`). Found by opening the deployed menu in a real browser.
+* Fix: engines without a brand mark (FreeChain API, Basalt Vision via RAC) showed only an "O" in their pill. The pill now holds every mark in a fixed 14 px box (upstream 10ee02f, folded into `Native/Engine_Listing.patch`). Found by opening the deployed menu in a real browser.
 * Add `Notes/Engine_Listing_2026-12-11` (Markdown and HTML): live checks (Antigravity and Basalt via RAC answer; Kimi refuses this account's plan; Basalt Qwen Local lost its command when first saved) and follow ups.
 
 ### Browser reliability and laptop preflight
 
-* Add `Native/Browser_Reliability.patch` (OpenMausBot 8ddc676). The live browser panel keeps 512 unsent inputs instead of 32, so typing survives a server freeze of 10 s or more. Engine lookups read each PATH folder once instead of 600 to 700 stats per program on the main thread (1717 ms to 45 ms). Verified: a real browser test through an 11 s freeze delivers all 72 letters; the old limit delivers 1.
+* Add `Native/Browser_Reliability.patch` (upstream 8ddc676). The live browser panel keeps 512 unsent inputs instead of 32, so typing survives a server freeze of 10 s or more. Engine lookups read each PATH folder once instead of 600 to 700 stats per program on the main thread (1717 ms to 45 ms). Verified: a real browser test through an 11 s freeze delivers all 72 letters; the old limit delivers 1.
 * The same patch (a327956) gives image and file uploads a deadline. Uploads in flight share one allowance sized from all their bytes, at the pace and base the server uses for its own body deadline, plus 15 s to save. A lapsed try goes again once under the same upload id, then the card says "The server did not answer the upload in time. Try again." Before, a server that held the connection without answering left the card on "Uploading..." forever. Closing the browser panel while it opens is now a quiet cancellation, not a logged "check that the browser engine is installed" failure.
 * `NATIVE_PATCHES` applies tar 8, both Basalt patches, then the browser patch, and now the later patches listed above. `Native/Apply_Security_Overrides.py` applies every patch in the list to a new checkout.
 * Fix setup on Windows: Git turned the `.patch` files into CRLF on checkout and `git apply` refused the tar 8 patch, which stopped setup. `.gitattributes` keeps `*.patch` LF and `apply_native_patches` sends each patch to git as LF (`Tests/test_native_patches.py`).
@@ -87,7 +88,7 @@ This is a development release. The release gates listed in `README.md` (full ups
 
 * The Basalt session file ACL check accepts OWNER RIGHTS, which Python 3.12.4 and later add to private folders (also a real refusal risk), and symlink tests skip on Windows without the symlink privilege.
 * The Claude catalog test no longer inherits `CLAUDE_CONFIG_DIR`.
-* New test files: `test_core_bot_no_cloud`, `test_core_bot_shell_text`, `test_folder_lock_patch`, `test_github_cli_mcp`, `test_laptop_preflight`, `test_native_patches`, `test_swap_host_build`, `test_windows_app_window`, `test_basalt_vision_relay`.
+* New test files: `test_core_bot_no_cloud`, `test_core_bot_shell_text`, `test_folder_lock_patch`, `test_laptop_preflight`, `test_native_patches`, `test_swap_host_build`, `test_windows_app_window`, `test_basalt_vision_relay`.
 
 ### Repository and release
 
@@ -96,7 +97,7 @@ This is a development release. The release gates listed in `README.md` (full ups
 * Generated app files are back in step with their sources. In the development branch `App/backend/local_trial.py` was older than `Runtime/local_trial.py`, and `App/Backend_Source/basalt_routes.py` lacked the remote Basalt lines (0.5.5) that the generated `App/backend/basalt_routes.py` already had, so a rebuild would have dropped the remote mode and the final integrity check of `Verify_Core_Bot.cmd` failed. The source now carries those lines and `Tools/Build_App.py` regenerated `App/backend/local_trial.py`. No other generated file changed.
 * `Tools/Verify_Package.py` skips the `.git` folder at the package root, so `Verify_Core_Bot.cmd` also passes in a git clone. It walks every file under the folder and used to fail on the clone's own version control data. `Tests/test_verify_package.py` covers it, including that a `.git` folder below the root is still checked.
 * `SHA256SUMS.txt` is regenerated for this release and checked by `Verify_Core_Bot.cmd` on a fresh clone.
-* Add `THIRD_PARTY_NOTICES.md` crediting OpenMausBot (Apache License 2.0) and listing the trademark note.
+* Add `THIRD_PARTY_NOTICES.md` crediting the upstream project (Apache License 2.0) and listing the trademark note.
 * No license file is included for the original code in this repository. See the license section of `README.md`.
 
 ## 0.5.5 (2026-12-11)
@@ -122,7 +123,7 @@ This is a development release. The release gates listed in `README.md` (full ups
 
 ## 0.5.2 (2026-12-10)
 
-- Patch the dependency advisories of the pinned OpenMausBot source. See Native/SECURITY_OVERRIDES.md. Audit before: 1 critical, 46 high. After: 0 critical, 22 high (packager only).
+- Patch the dependency advisories of the pinned upstream source. See Native/SECURITY_OVERRIDES.md. Audit before: 1 critical, 46 high. After: 0 critical, 22 high (packager only).
 - Upgrade tar to 8.1.7 and migrate the workspace backup to the tar 8 web stream API (Native/Tar_8_Migration.patch).
 - Add a secured lockfile (Native/pnpm-lock.secured.yaml) and an .npmrc for exFAT drives.
 - Prepare.py applies the overrides to each new checkout.
@@ -135,7 +136,7 @@ This is a development release. The release gates listed in `README.md` (full ups
 
 ## 0.5.0 (2026-12-10)
 
-Prepare the pinned actual OpenMausBot source as the primary application. Add native fleet patch and local Basalt ACP adapter, owner guided build and launch, private task transfer journal, source identity checks and acceptance notes. Preserve the 0.4.4 app and all recovered history. Source transfer and Windows native build remain blocked in this environment. No remote push or installer release.
+Prepare the pinned upstream source as the primary application. Add native fleet patch and local Basalt ACP adapter, owner guided build and launch, private task transfer journal, source identity checks and acceptance notes. Preserve the 0.4.4 app and all recovered history. Source transfer and Windows native build remain blocked in this environment. No remote push or installer release.
 
 ## 0.4.4 (2026-12-10)
 

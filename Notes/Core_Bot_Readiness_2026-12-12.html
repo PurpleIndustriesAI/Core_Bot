@@ -138,7 +138,7 @@ figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
 
 <h2>Verification</h2>
 <ul>
-<li>Shared source and OpenMausBot worktree: 207 tests pass in the catalog, tool call, mailbox and setup files; budgets and goldens hold. Server type check clean.</li>
+<li>Shared source and upstream worktree: 207 tests pass in the catalog, tool call, mailbox and setup files; budgets and goldens hold. Server type check clean.</li>
 <li><code>claude-catalog.test.ts</code> “loads extras when the instance is created” fails with and without this change.</li>
 <li>Merged into dev as 3e2d749. Dev's <code>Basalt_Context_Refusal.patch</code> is the hardened version of afe1a91 (running live), so <code>Browser_Reliability.patch</code> dropped afe1a91 and holds 8ddc676, a327956 and 377b72a. All four native patches apply in order on 551b3a8, and every patched file matches the live tree apart from the Core Bot rename.</li>
 <li>Core_Bot Python tests on the merged tree: 208 passed, 5 failed; the same 5 fail on dev alone (three Basalt connection tests, two needing Windows symlink rights).</li>

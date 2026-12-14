@@ -1,6 +1,6 @@
 # Core Bot browser: typing that survives a frozen server
 
-11 December 2026. Branch `browser-reliability-laptop-prep`. Patch: `Native/Browser_Reliability.patch` (OpenMausBot commit `8ddc676`), against the pinned source `551b3a887f8fca2b2302af36e27132512177d92e`. HTML twin: `Browser_Reliability_2026-12-11.html`.
+11 December 2026. Branch `browser-reliability-laptop-prep`. Patch: `Native/Browser_Reliability.patch` (upstream commit `8ddc676`), against the pinned source `551b3a887f8fca2b2302af36e27132512177d92e`. HTML twin: `Browser_Reliability_2026-12-11.html`.
 
 ## Summary in plain words
 
@@ -97,4 +97,4 @@ No new exposure. The client limit is not a trust boundary: the server still caps
 ## Where it is applied
 
 * `Native/Apply_Security_Overrides.py` applies every patch in `NATIVE_PATCHES` (`Tar_8_Migration.patch`, then `Browser_Reliability.patch`) to each new checkout, so a new setup such as the laptop gets the fix. Setup was failing there before this change: a Windows checkout turns `.patch` files into CRLF and `git apply` refused them. `.gitattributes` now keeps patches LF and the patch step normalizes line endings.
-* The running instance on the host: applied to `OpenMausBot_Source` at 20:45; the rebuild and restart run in the host Bridge session.
+* The running instance on the host: applied to `Upstream_Source` at 20:45; the rebuild and restart run in the host Bridge session.

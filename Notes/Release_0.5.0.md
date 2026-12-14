@@ -2,18 +2,18 @@
 
 ## Scope and root cause
 
-The earlier Core Bot packages were integration applications rather than the requested OpenMausBot fork. Recovering old chats and releases confirmed the full source conversion was repeatedly pending. This is a scope failure, not a compression issue. The source checkout is now the primary path; no previous runtime file is deleted.
+The earlier Core Bot packages were integration applications rather than the requested upstream fork. Recovering old chats and releases confirmed the full source conversion was repeatedly pending. This is a scope failure, not a compression issue. The source checkout is now the primary path; no previous runtime file is deleted.
 
 ## Verified source facts
 
-Upstream repository: https://github.com/milind-soni/OpenMausBot
+Upstream repository: the public open source desktop pinned in `Native/Prepare.py`
 Pinned revision: 551b3a887f8fca2b2302af36e27132512177d92e
 Upstream version: 0.1.199. Tree listing contained 11,200 blobs, total 297,131,469 bytes before dependencies and removal of restricted components. Source files were read through the GitHub connector. Direct Git fetch failed with DNS resolution; direct archive retrieval was unavailable. A complete upstream checkout was not acquired. The two modified source files were checked against the exact pinned Git blob hashes and transformed successfully in an isolated fixture. No upstream full typecheck, dependency audit, build or Windows install is claimed.
 
 Source references:
-* https://github.com/milind-soni/OpenMausBot/blob/551b3a887f8fca2b2302af36e27132512177d92e/docs/custom-engines.md
-* https://github.com/milind-soni/OpenMausBot/blob/551b3a887f8fca2b2302af36e27132512177d92e/LICENSING.md
-* https://github.com/milind-soni/OpenMausBot/blob/551b3a887f8fca2b2302af36e27132512177d92e/SECURITY.md
+* the upstream `docs/custom-engines.md` at the pinned revision
+* the upstream `LICENSING.md` at the pinned revision
+* the upstream `SECURITY.md` at the pinned revision
 
 ## Decision log
 

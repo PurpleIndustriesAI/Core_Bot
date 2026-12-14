@@ -1,11 +1,11 @@
-# Folder lock switch and no MausBot Cloud (12 Dec 2026)
+# Folder lock switch and no upstream Cloud (12 Dec 2026)
 
 ## Summary
 
-* **No MausBot Cloud sales.** The "Get Core Bot updates?" email sign up, the Cloud offer popup, the What's new plan
+* **No upstream Cloud sales.** The "Get Core Bot updates?" email sign up, the Cloud offer popup, the What's new plan
   slides, Add a Cloud in the app menu and the Cloud checkout are all gone. Upstream decides every one of them with a
   single switch, `cloudOffersAllowed()` in `electron/main.mjs`; `Native/Prepare.py` now makes it answer `false`.
-  Main also stops passing `--omb-company-desktop=1` to its pages, so they get no MausBot Cloud bridges (account,
+  Main also stops passing `--omb-company-desktop=1` to its pages, so they get no upstream Cloud bridges (account,
   plan and billing, Cloud backups, organization, send to Cloud, places together). That is upstream's own open source
   desktop mode; Settings drops "Your account: Not signed in" and "Plan & billing".
 * **New Settings switch: Lock Core Bot's folders to this Windows account.** Settings → Privacy and security →
@@ -18,8 +18,8 @@
 
 ## Why
 
-* The user saw a "Get Core Bot updates?" dialog asking for an email "once you sign in" to MausBot Cloud, on top of a
-  bot chat. Earlier the same day the "Keep your bots working with MausBot Cloud" popup was removed by making
+* The user saw a "Get Core Bot updates?" dialog asking for an email "once you sign in" to upstream Cloud, on top of a
+  bot chat. Earlier the same day the "Keep your bots working with upstream Cloud" popup was removed by making
   promotions opt in (commits `de8536c`, `b731646`). The email dialog is a different path: it does not read the
   promotions flag, it asks `cloudOffersAllowed()`.
 * The security audit found that on drive V: every signed in account has Modify on Core Bot's install, profile and

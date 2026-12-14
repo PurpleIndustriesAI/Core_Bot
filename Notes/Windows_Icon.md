@@ -4,7 +4,7 @@ December 11, 2026. Scope: Core Bot Windows launcher artwork only.
 
 The screenshot shows the existing paper plane design and a Brave browser surface. The current desktop guide explicitly uses the paired Brave profile; the source trial calls webbrowser.open. Preserve that sign in and launch path. The installed shortcut target and running window identity were not available for inspection.
 
-Reuse the actual artwork from the pinned OpenMausBot revision 551b3a887f8fca2b2302af36e27132512177d92e, build/icon.ico (Git blob e0b8bb4eed91534ed536adb9876397fee2e9dfec). The upstream preview shows the same paper plane design as the screenshot. The ICO contains six 32 bit sizes: 16, 32, 48, 64, 128 and 256 pixels. No new artwork or dependencies. Preserve upstream license notices and trademark review for public distribution.
+Reuse the actual artwork from the pinned upstream revision 551b3a887f8fca2b2302af36e27132512177d92e, build/icon.ico (Git blob e0b8bb4eed91534ed536adb9876397fee2e9dfec). The upstream preview shows the same paper plane design as the screenshot. The ICO contains six 32 bit sizes: 16, 32, 48, 64, 128 and 256 pixels. No new artwork or dependencies. Preserve upstream license notices and trademark review for public distribution.
 
 ## Repair
 

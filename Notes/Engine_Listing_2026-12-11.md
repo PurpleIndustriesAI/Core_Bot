@@ -1,7 +1,7 @@
 # Core Bot model menu: every connected engine, and the Basalt icon
 
 11 December 2026 · Core_Bot branch `engine-listing-basalt-icon` · patch `Native/Engine_Listing.patch`
-(OpenMausBot commit `9eae1e3` on branch `core-bot-engine-listing`) against pinned upstream `551b3a8`.
+(upstream commit `9eae1e3` on branch `core-bot-engine-listing`) against pinned upstream `551b3a8`.
 
 ## Summary
 
@@ -122,7 +122,7 @@ real room.
   (honeycomb), FreeChain API and Basalt Vision via RAC, each labelled "usage not reported".
 * That check found a bug in this change: FreeChain API and Basalt Vision via RAC showed only an "O" and no name. They
   have no brand mark, and the letter mark that stands in for one fills whatever holds it; unboxed in a pill it took the
-  whole pill (93 px of 105) and left the name 0 px. Fixed in OpenMausBot commit `10ee02f`: the pill holds every mark in
+  whole pill (93 px of 105) and left the name 0 px. Fixed in upstream commit `10ee02f`: the pill holds every mark in
   a fixed 14 px box, as the other callers do, with a test. The fix is in the live source tree and in
   `Native/Engine_Listing.patch`; it reaches the running Core Bot with the next web build.
 * Fix verified in the running app (02:5x): Core Bot now runs as the Electron host

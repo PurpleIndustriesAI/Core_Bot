@@ -29,7 +29,7 @@ figure { margin:14px 0; } figcaption { color:var(--muted); font-size:.88rem; mar
 <body>
 <main>
 <h1>Core Bot browser: typing that survives a frozen server</h1>
-<div class="meta">11 December 2026 · branch <code>browser-reliability-laptop-prep</code> · patch <code>Native/Browser_Reliability.patch</code> (OpenMausBot commit <code>8ddc676</code>) against pinned source <code>551b3a8</code> · Markdown twin: <code>Browser_Reliability_2026-12-11.md</code></div>
+<div class="meta">11 December 2026 · branch <code>browser-reliability-laptop-prep</code> · patch <code>Native/Browser_Reliability.patch</code> (upstream commit <code>8ddc676</code>) against pinned source <code>551b3a8</code> · Markdown twin: <code>Browser_Reliability_2026-12-11.md</code></div>
 
 <div class="summary">
 <p><b>In plain words.</b> The browser panel kept stopping with “Browser input stopped because the browser is not keeping up with it” and lost what you typed. The browser was fine. The Core Bot server froze for 10 seconds or more several times an hour. While it was frozen, the panel held only 32 of your inputs; the next one made it give up and throw the rest away. On 11 December it threw away 262 inputs.</p>
@@ -165,7 +165,7 @@ node_modules\.bin\vitest.cmd run scripts/testing/browser-input.e2e.test.ts -t "s
 <h2>Where it is applied</h2>
 <ul>
 <li><code>Native/Apply_Security_Overrides.py</code> applies <code>NATIVE_PATCHES</code> (<code>Tar_8_Migration.patch</code>, then <code>Browser_Reliability.patch</code>) to every new checkout, so a new setup such as the laptop gets the fix. Setup was failing there before this change: a Windows checkout turns <code>.patch</code> files into CRLF and <code>git apply</code> refused them; <code>.gitattributes</code> now keeps patches LF and the patch step normalizes line endings.</li>
-<li>the host's running instance: applied to <code>OpenMausBot_Source</code> at 20:45; rebuild and restart run in the host Bridge session.</li>
+<li>the host's running instance: applied to <code>Upstream_Source</code> at 20:45; rebuild and restart run in the host Bridge session.</li>
 </ul>
 </main>
 </body>

@@ -30,7 +30,7 @@ def main(argv=None):
             print("Run corebot pair on the Core Bot server and open the link it prints.", file=sys.stderr)
             return 2
 
-    source = Path(os.environ.get("COREBOT_SOURCE", ROOT.parent / "OpenMausBot_Source"))
+    source = Path(os.environ.get("COREBOT_SOURCE", ROOT.parent / "Upstream_Source"))
     bundle = Path(os.environ.get("COREBOT_SERVER_DIR", source / "dist-server"))
     entry = bundle / "openmausbot.js"
     node = shutil.which("node")

@@ -43,7 +43,7 @@
   },
   {
     "id": "kiro",
-    "label": "Kiro Crew",
+    "label": "Kiro",
     "transport": "acp",
     "source_status": "requested",
     "live_verified": false

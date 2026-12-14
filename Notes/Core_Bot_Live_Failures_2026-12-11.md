@@ -78,7 +78,7 @@ Live measurements against the running server (owner trust for local requests), t
 
 `uploadWithRetry` (`src/lib/composer-attachments.ts`) called `fetch` with no deadline, so a server that accepted the connection but stopped answering left the card on "Uploading..." forever.
 
-## Changes (OpenMausBot worktree `core-bot-browser-wt`, branch `core-bot-browser-reliability`)
+## Changes (upstream worktree `core-bot-browser-wt`, branch `core-bot-browser-reliability`)
 
 | Commit | Change |
 |---|---|

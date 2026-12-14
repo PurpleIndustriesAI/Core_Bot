@@ -1,4 +1,4 @@
-"""Apply Core Bot security overrides to a prepared OpenMausBot checkout.
+"""Apply Core Bot security overrides to a prepared upstream checkout.
 
 Edits package.json (exact direct versions) and the overrides block of
 pnpm-workspace.yaml. Writes .npmrc for drives without links. Copies the

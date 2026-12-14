@@ -4,7 +4,7 @@ Open **Core Bot** from Windows Start after setup. The desktop and the regular br
 
 ## Setup
 
-Run `Setup_Native_Core_Bot.cmd` from a fresh source checkout. The setup uses the pinned OpenMausBot source with its upstream licenses and locked dependencies. Start the built server with `Start_Native_Core_Bot.cmd`. Windows requires Python, Git, Node 24 or newer, and the pinned pnpm version. See [native source setup](../Native/README.md) for the exact prerequisites.
+Run `Setup_Native_Core_Bot.cmd` from a fresh source checkout. The setup uses the pinned upstream source with its upstream licenses and locked dependencies. Start the built server with `Start_Native_Core_Bot.cmd`. Windows requires Python, Git, Node 24 or newer, and the pinned pnpm version. See [native source setup](../Native/README.md) for the exact prerequisites.
 
 ## Connect this device
 

@@ -4,7 +4,7 @@
 
 ## In plain words
 
-Core Bot is a self-hosted workspace for AI bots on your own Windows computer. It is built on a pinned open source desktop and uses a model server called Basalt that runs on your own hardware, so your work stays with you. This release collects the work of the last two days: 34 changes plus 9 merges.
+Core Bot is a workspace for AI bots on your own Windows computer. It is built on a pinned open source desktop and uses a model server called Basalt that runs on your own hardware, so your work stays with you. This release collects the work of the last two days: 34 changes plus 9 merges.
 
 What you get: Core Bot no longer offers or needs any cloud account. A new Settings switch locks its folders to your Windows account. Every bot turn knows which tools it may use and what state it is in. Long chats fit the local model's memory window instead of failing. Several freezes are gone, and saved secrets are masked in notifications.
 

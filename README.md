@@ -1,6 +1,6 @@
 # Core Bot
 
-Core Bot is a self-hosted agent workspace for Windows. It is a patch set, a guided setup and a companion app that turn a pinned open source desktop into a workspace that runs its bots on your own hardware, through a Basalt model server, with no Cloud account and no Cloud offers.
+Core Bot is an agent workspace for Windows. It is a patch set, a guided setup and a companion app that turn a pinned open source desktop into a workspace that runs its bots on your own hardware, through a Basalt model server, with no Cloud account and no Cloud offers.
 
 **Version 0.6.0, pre release.** This is a development release. Read [Status and limits](#status-and-limits) before relying on it. The plain language summary is in [Docs/release-notes-0.6.0.html](Docs/release-notes-0.6.0.html) and the full history is in [CHANGELOG.md](CHANGELOG.md).
 

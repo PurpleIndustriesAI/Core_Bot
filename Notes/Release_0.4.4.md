@@ -4,7 +4,7 @@ Date: December 10, 2026. Development notes model attribution: GPT-6.2. Owner req
 
 ## Observations and root cause
 
-The supplied dashboard shows Basalt at 127.0.0.1:8080, loaded model qwen4-35b-a3b, one slot and an RTX 5070 Ti. Reported decode values are 188.8 tokens/s after a request and 149.5 tokens/s while answering. The active screen shows about 15.1 of 15.9 GiB VRAM, PCIe Gen3 x4, 154 W instantaneous power and 51 C. These are owner supplied dashboard readings, not controlled benchmarks or proof of tool execution, maximum context or API credentials.
+The supplied dashboard shows Basalt at 127.0.0.1:8080, loaded model qwen4-35b-a3b, one slot and a desktop GPU. Reported decode values are 188.8 tokens/s after a request and 149.5 tokens/s while answering. The active screen shows about 15.1 of 15.9 GiB VRAM, PCIe Gen3 x4, 154 W instantaneous power and 51 C. These are owner supplied dashboard readings, not controlled benchmarks or proof of tool execution, maximum context or API credentials.
 
 The 0.4.3 package made the owner enter a port and choose a model, because the earlier CLI screenshot did not establish a running API. That assumption is now obsolete. The authenticated eGPU repository documents this exact address and alias, an API key file and an existing active session reference. The native Core Bot page had provider selection and an unsent chat handoff, but no local model chat. Those are confirmed design gaps. No specific live error code was supplied. A stale or missing session is a possible issue, not a confirmed incident.
 

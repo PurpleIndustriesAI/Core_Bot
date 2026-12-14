@@ -34,12 +34,24 @@ def owner_only(path):
 
 
 def write_private(path, text):
+    """Create the file empty, lock its ACL, and only then write the secret into it."""
     tmp = path.with_suffix(path.suffix + '.tmp')
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        f.write(text)
-    owner_only(tmp)
-    os.replace(tmp, path)
+    try:
+        try:
+            tmp.unlink()  # a leftover from an earlier run is replaced, never reused
+        except FileNotFoundError:
+            pass
+        os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        owner_only(tmp)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def start(rac_ai_dir):

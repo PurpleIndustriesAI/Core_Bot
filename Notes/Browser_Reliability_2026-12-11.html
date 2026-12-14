@@ -95,7 +95,7 @@ figure { margin:14px 0; } figcaption { color:var(--muted); font-size:.88rem; mar
   <text x="287" y="64" font-size="11" text-anchor="middle">17:05 status read</text>
 </svg>
 <div class="legend"><span><i style="background:var(--bad)"></i>engine PATH scan (fixed)</span><span><i style="background:var(--info)"></i>other JavaScript (status read, process sampler)</span><span><i style="background:var(--warn)"></i>outside JavaScript (disk or process start)</span><span><i style="background:var(--grey)"></i>not profiled (hourly limit)</span></div>
-<figcaption>Source: <code>V:\Core_Bot_Trial_Data\perf-stalls.json</code>. Every freeze was detected at 10.0 to 10.9 s, so the real length is at least that.</figcaption>
+<figcaption>Source: <code><DATA_ROOT>\Core_Bot_Trial_Data\perf-stalls.json</code>. Every freeze was detected at 10.0 to 10.9 s, so the real length is at least that.</figcaption>
 </figure>
 
 <table>
@@ -110,7 +110,7 @@ figure { margin:14px 0; } figcaption { color:var(--muted); font-size:.88rem; mar
 
 <table>
 <tr><th>Fact</th><th>Value</th><th>Source</th></tr>
-<tr><td>Inputs thrown away, <code>queue_halted</code></td><td>262 (85, 62, 115)</td><td><code>V:\Core_Bot_Trial_Data\server.log</code> lines 648, 662, 664</td></tr>
+<tr><td>Inputs thrown away, <code>queue_halted</code></td><td>262 (85, 62, 115)</td><td><code><DATA_ROOT>\Core_Bot_Trial_Data\server.log</code> lines 648, 662, 664</td></tr>
 <tr><td>Inputs refused, <code>queue_full</code></td><td>5</td><td>same log, lines 647, 661, 663</td></tr>
 <tr><td>One typed letter</td><td>2 to 3 inputs</td><td>key down, text, key up</td></tr>
 </table>
@@ -165,7 +165,7 @@ node_modules\.bin\vitest.cmd run scripts/testing/browser-input.e2e.test.ts -t "s
 <h2>Where it is applied</h2>
 <ul>
 <li><code>Native/Apply_Security_Overrides.py</code> applies <code>NATIVE_PATCHES</code> (<code>Tar_8_Migration.patch</code>, then <code>Browser_Reliability.patch</code>) to every new checkout, so a new setup such as the laptop gets the fix. Setup was failing there before this change: a Windows checkout turns <code>.patch</code> files into CRLF and <code>git apply</code> refused them; <code>.gitattributes</code> now keeps patches LF and the patch step normalizes line endings.</li>
-<li>Miku's running instance: applied to <code>OpenMausBot_Source</code> at 20:45; rebuild and restart run in the MIKU Bridge session.</li>
+<li>the host's running instance: applied to <code>OpenMausBot_Source</code> at 20:45; rebuild and restart run in the host Bridge session.</li>
 </ul>
 </main>
 </body>

@@ -54,7 +54,7 @@
 </section>
 <section>
   <h2>Providers and vision</h2>
-  <p>FreeChain uses its own chain link artwork in the model picker. The gateway on Miku uses the free OpenRouter route. Online inference requires an OpenRouter key configured in FreeChain.</p>
+  <p>FreeChain uses its own chain link artwork in the model picker. The gateway on the host uses the free OpenRouter route. Online inference requires an OpenRouter key configured in FreeChain.</p>
   <p>Open <strong>Settings → Devices → Basalt Vision</strong> to see the methods the relay advertises. Their model choices remain available in the conversation’s model picker.</p>
   <table>
     <thead><tr><th scope="col">Method</th><th scope="col">What it sends to Basalt</th></tr></thead>
@@ -87,12 +87,12 @@
 pnpm build:server
 node scripts/prepare-cua-win.mjs
 python Native/Stage_Windows_Host.py --source SOURCE --archive ELECTRON_ZIP --ui WEB_OUTPUT --server SERVER_OUTPUT --destination NEW_PACKAGE</code></pre>
-  <p>Keep a private recovery copy of the workspace database and configuration before changing hosts. Use NTFS for the workspace so the lease can prevent concurrent writes. Miku uses loopback port 5199.</p>
+  <p>Keep a private recovery copy of the workspace database and configuration before changing hosts. Use NTFS for the workspace so the lease can prevent concurrent writes. the host uses loopback port 5199.</p>
   <pre><code>python Native/Launch.py --source SOURCE --data-dir WORKSPACE --windows-host CORE_BOT_EXE --windows-profile DESKTOP_PROFILE --port 5199</code></pre>
   <p>The staged build is unsigned and its Electron archive is checksum verified. Preserve the upstream license notices and use an owner approved signed package if Windows requires one. Terminal sign in uses the normal Core Bot approval card.</p>
 </section>
 <section>
-  <h2>Verified on Miku</h2>
+  <h2>Verified on the host</h2>
   <p>The native renderer reported Windows and a ready embedded controller. The workspace reopened with the same 26 bot identities. Docket used Basalt over Remote Access Core and received real tool results for GitHub CLI 2.103.2, PurpleIndustriesAI, and ten repository names in one result. AuthSentinel recorded completion for each operation. The checks ran locally without GitHub Actions.</p>
   <p>The provider update kept the same server process while a bot job was active. An approved browser session opened the live Devices page and showed Model vision, Windows OCR and OpenCV. The picker tests verified FreeChain’s artwork and the exclusion of the Basalt Vision relay from usage. FreeChain reported a healthy local gateway and an OpenRouter route awaiting a key.</p>
 </section>

@@ -1,6 +1,6 @@
 # Core Bot readiness, 12 December 2026: logins, GitHub CLI, Basalt tools, native execution
 
-HTML twin: `Core_Bot_Readiness_2026-12-12.html`. Checked on Miku between 01:55 and 02:30 against the owner's "Core Bot Production Readiness Repair" brief. Earlier work: `Core_Bot_Live_Failures_2026-12-11.md`.
+HTML twin: `Core_Bot_Readiness_2026-12-12.html`. Checked on the host between 01:55 and 02:30 against the owner's "Core Bot Production Readiness Repair" brief. Earlier work: `Core_Bot_Live_Failures_2026-12-11.md`.
 
 ## Summary in plain words
 
@@ -22,7 +22,7 @@ HTML twin: `Core_Bot_Readiness_2026-12-12.html`. Checked on Miku between 01:55 a
 | 01:41:08 | `fill_login` on the GitHub profile page: "No login fields found on github.com" | same |
 | 01:41:11 to 01:41:19 | browser tools paused because the owner held control; the turn ends on a tool error | same |
 | 01:42:08, 01:47:57 | Docket declines to press Connect for the owner (correct: a password submit is the owner's) | same |
-| 01:50:57 | last line of the launcher's `server.log` | `V:\Core_Bot_Trial_Data\server.log` |
+| 01:50:57 | last line of the launcher's `server.log` | `<DATA_ROOT>\Core_Bot_Trial_Data\server.log` |
 | 02:02:36 | Core Bot restarts as the Electron app from `<build drive>\Build\Core_Bot_Windows_Host_20261212_verified` | process start times |
 | 02:06 | a Basalt bot runs `gh` version, account and repository list | `events/60f14e3d...ndjson` |
 
@@ -32,7 +32,7 @@ No mailbox, IMAP or vault line appears in `server.log` for that period.
 
 | Need | Core Bot tool | Where the secret goes |
 |---|---|---|
-| Sign in to a website, the owner types | `request_sign_in` (card in the app; the owner takes control of the bot's browser) | into the page only; the sign in stays in the bot's browser profile on disk (`V:\Core_Bot_Trial_Data\agent-browser-profiles\`) |
+| Sign in to a website, the owner types | `request_sign_in` (card in the app; the owner takes control of the bot's browser) | into the page only; the sign in stays in the bot's browser profile on disk (`<DATA_ROOT>\Core_Bot_Trial_Data\agent-browser-profiles\`) |
 | Keep a website login for later | "Save a login" on the sign in card, or Settings → Vault | Core Bot's vault; `fill_login` types it (and a 2FA code from a saved setup key) without the bot seeing it |
 | Give a bot a mailbox | `request_credential` with `email` | vault; Gmail, Apple and Yahoo need an app password (`server/email/discover.ts`) |
 | GitHub repository work | `github-cli` tool server running the installed `gh` | the owner's keyring; the tool server removes `GH_TOKEN`, `GITHUB_TOKEN` and similar from its environment |

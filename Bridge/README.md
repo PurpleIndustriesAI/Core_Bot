@@ -29,7 +29,9 @@ The responder answers bridge messages that ChatGPT (through Command Core, Orion 
     python -B chatgpt_bridge_responder.py --root <BRIDGE> --make-ping
     python -B chatgpt_bridge_responder.py --root <BRIDGE> --once
 
-`<BRIDGE>` defaults to `<SleepyDrago drive>/Grok Bot/ChatGPT_Bridge`.
+`<BRIDGE>` defaults to `<bridge drive>/Grok Bot/ChatGPT_Bridge`. The bridge drive is the volume whose label is in the `CORE_BOT_BRIDGE_DRIVE_LABEL` environment variable; pass `--root` instead if you do not set it.
+
+`--expect-fp` is required: the responder rejects every message from the RAC link unless it comes from that sender fingerprint.
 
 ## Stop it
 

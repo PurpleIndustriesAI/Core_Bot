@@ -53,8 +53,8 @@ Settings switch (FolderLockRow.tsx)
       unlock: <folder> /reset /Q
 ```
 
-* Folders covered: the workspace (`OMB_DATA_DIR`, here `V:\Core_Bot_Trial_Data`), the window profile
-  (`app.getPath("userData")`, here `V:\Core_Bot_Windows_Profile`) and, in a packaged build only, the program folder
+* Folders covered: the workspace (`OMB_DATA_DIR`, here `<DATA_ROOT>\Core_Bot_Trial_Data`), the window profile
+  (`app.getPath("userData")`, here `<DATA_ROOT>\Core_Bot_Windows_Profile`) and, in a packaged build only, the program folder
   (`path.dirname(process.execPath)`, here `<build drive>\Build\Core_Bot_Windows_Host_Branded_20261212`).
 * `lockableFolder()` refuses relative paths, drive roots, the home folder itself and anything inside `%WINDIR%`.
   Duplicate paths are covered once.

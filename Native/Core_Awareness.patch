@@ -1470,7 +1470,7 @@ index 0000000..d142fcd
 +
 +async function probeCoreVm(probes: ServiceProbes): Promise<ServiceStatus> {
 +  const base = { id: "core-vm", name: "Core VM", checkedAt: iso(probes.now()) };
-+  if (!probes.coreVmUrl) return { ...base, state: "not-configured", detail: "No Core VM is registered. Linux work has no VM; GitHub and local work do not need one.", action: "Provision the Core VM on the ThinkPad X1 Extreme in Command Core, then set CORE_VM_URL." };
++  if (!probes.coreVmUrl) return { ...base, state: "not-configured", detail: "No Core VM is registered. Linux work has no VM; GitHub and local work do not need one.", action: "Provision the Core VM on the laptop in Command Core, then set CORE_VM_URL." };
 +  try {
 +    const answer = await probes.fetchJson(probes.coreVmUrl, PROBE_TIMEOUT_MS);
 +    return answer.ok ? { ...base, state: "ok", detail: "Answering." } : { ...base, state: "degraded", detail: `Answered ${answer.status}.` };

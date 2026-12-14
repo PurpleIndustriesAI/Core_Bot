@@ -129,14 +129,14 @@ index 0000000..0067804
 +
 +const ACCOUNT = "PC\\owner";
 +const OPEN = [
-+  "V:\\Core_Bot_Trial_Data NT AUTHORITY\\Authenticated Users:(I)(OI)(CI)(M)",
++  "E:\\Core_Bot_Trial_Data NT AUTHORITY\\Authenticated Users:(I)(OI)(CI)(M)",
 +  "                       NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)",
 +  "                       BUILTIN\\Users:(I)(OI)(CI)(RX)",
 +  "",
 +  "Successfully processed 1 files; Failed processing 0 files",
 +].join("\r\n");
 +const LOCKED = [
-+  "V:\\Core_Bot_Trial_Data PC\\owner:(OI)(CI)(F)",
++  "E:\\Core_Bot_Trial_Data PC\\owner:(OI)(CI)(F)",
 +  "                       NT AUTHORITY\\SYSTEM:(OI)(CI)(F)",
 +  "                       BUILTIN\\Administrators:(OI)(CI)(F)",
 +  "",
@@ -157,7 +157,7 @@ index 0000000..0067804
 +  assert.equal(lockableFolder("C:\\Windows\\System32", where), false);
 +  assert.equal(lockableFolder("relative\\folder", where), false);
 +  assert.equal(lockableFolder(42, where), false);
-+  assert.equal(lockableFolder("V:\\Core_Bot_Trial_Data", where), true);
++  assert.equal(lockableFolder("E:\\Core_Bot_Trial_Data", where), true);
 +  assert.equal(lockableFolder("C:\\Users\\owner\\.openmausbot", where), true);
 +});
 +

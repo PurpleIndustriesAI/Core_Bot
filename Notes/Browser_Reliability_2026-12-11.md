@@ -17,8 +17,8 @@ Not fixed yet: the same log shows freezes with other causes (see "Known limits")
 
 | Fact | Value | Source |
 |---|---|---|
-| Server freezes recorded | 16 between 16:39 and 18:35, each detected at 10.0 to 10.9 s | `V:\Core_Bot_Trial_Data\perf-stalls.json` |
-| Inputs thrown away, `queue_halted` | 262 (85, 62 and 115 in three bursts) | `V:\Core_Bot_Trial_Data\server.log` lines 648, 662, 664 |
+| Server freezes recorded | 16 between 16:39 and 18:35, each detected at 10.0 to 10.9 s | `<DATA_ROOT>\Core_Bot_Trial_Data\perf-stalls.json` |
+| Inputs thrown away, `queue_halted` | 262 (85, 62 and 115 in three bursts) | `<DATA_ROOT>\Core_Bot_Trial_Data\server.log` lines 648, 662, 664 |
 | Inputs refused, `queue_full` | 5 | same log, lines 647, 661, 663 |
 | Old panel queue limit | 32 inputs | `src/lib/browser-stream-v1.ts` before the patch |
 | One typed letter costs | 2 to 3 inputs (key down, text, key up) | panel input model |
@@ -97,4 +97,4 @@ No new exposure. The client limit is not a trust boundary: the server still caps
 ## Where it is applied
 
 * `Native/Apply_Security_Overrides.py` applies every patch in `NATIVE_PATCHES` (`Tar_8_Migration.patch`, then `Browser_Reliability.patch`) to each new checkout, so a new setup such as the laptop gets the fix. Setup was failing there before this change: a Windows checkout turns `.patch` files into CRLF and `git apply` refused them. `.gitattributes` now keeps patches LF and the patch step normalizes line endings.
-* The running instance on Miku: applied to `OpenMausBot_Source` at 20:45; the rebuild and restart run in the MIKU Bridge session.
+* The running instance on the host: applied to `OpenMausBot_Source` at 20:45; the rebuild and restart run in the host Bridge session.

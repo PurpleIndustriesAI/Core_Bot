@@ -26,10 +26,16 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# OpenCV reads this once, when it is imported: a PNG that claims a huge size is refused instead of decoded.
+IMAGE_MAX_PIXELS = 50_000_000
+os.environ['OPENCV_IO_MAX_IMAGE_PIXELS'] = str(min(int(os.environ.get('OPENCV_IO_MAX_IMAGE_PIXELS') or IMAGE_MAX_PIXELS), IMAGE_MAX_PIXELS))
 
 import numpy as np
 import cv2
@@ -45,9 +51,12 @@ IMAGE_MAX_COUNT = 8
 FACTS_MAX_CHARS = 900
 OCR_MAX_DIMENSION = 4000
 UPSTREAM_TIMEOUT_S = 300
+CLIENT_SOCKET_TIMEOUT_S = 60
+MAX_CONCURRENT_REQUESTS = 8
 DATA_URL = re.compile(r'^data:image/(png|jpeg|jpg|webp|gif);base64,(.*)$', re.S)
 
 STATE = {'upstream': DEFAULT_UPSTREAM, 'ocr': 'unresolved'}
+SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
 
 
 def log(message: str) -> None:
@@ -129,7 +138,10 @@ def quantized_colors(array: np.ndarray, clusters: int = 4) -> list[tuple[str, in
 
 def opencv_facts(data: bytes) -> str:
     """A bounded structural description of one image, as plain text."""
-    array = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    try:
+        array = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:  # for example an image whose header claims more pixels than IMAGE_MAX_PIXELS
+        array = None
     if array is None:
         raise RuntimeError('the image could not be decoded')
     height, width = array.shape[:2]
@@ -230,6 +242,25 @@ def vision_catalog(upstream_rows: list) -> list:
 
 # ---------------------------------------------------------------- upstream relay
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """An upstream that answers with a redirect is an error here: the Authorization header must not follow it."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+# No ProxyHandler entries: HTTP_PROXY and friends in the environment must not capture the caller's credentials.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+
+
+def validate_upstream(value: str) -> str:
+    """The upstream base URL without a trailing slash; only http or https with a host is accepted."""
+    parts = urllib.parse.urlsplit(value or '')
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        raise ValueError('the upstream must be an http or https address, for example http://127.0.0.1:48767/v1')
+    return value.rstrip('/')
+
+
 def upstream_request(path: str, method: str, body: bytes | None, headers: dict) -> urllib.request.Request:
     url = STATE['upstream'].rstrip('/') + path
     request = urllib.request.Request(url, data=body, method=method)
@@ -257,7 +288,7 @@ def relay(handler: BaseHTTPRequestHandler, path: str, body: bytes | None, mode_h
             else:
                 images, replaced = 0, 0
             request = upstream_request(path, 'POST', payload, headers)
-        with urllib.request.urlopen(request, timeout=UPSTREAM_TIMEOUT_S) as response:
+        with OPENER.open(request, timeout=UPSTREAM_TIMEOUT_S) as response:
             status, content_type, chunks = response.status, response.headers.get('Content-Type', 'application/json'), response
             handler.send_response(status)
             handler.send_header('Content-Type', content_type)
@@ -274,6 +305,8 @@ def relay(handler: BaseHTTPRequestHandler, path: str, body: bytes | None, mode_h
                 handler.wfile.flush()
             log(f'{path} mode={mode_hint or "catalog"} images={replaced if mode_hint else 0} status={status} {total}b {time.monotonic() - started:.1f}s')
     except urllib.error.HTTPError as error:
+        if 300 <= error.code < 400:
+            return handler.reply(502, {'error': {'code': 502, 'message': 'basalt vision relay: the upstream answered with a redirect, which is not followed', 'type': 'relay'}})
         detail = error.read()
         handler.send_response(error.code)
         handler.send_header('Content-Type', error.headers.get('Content-Type', 'application/json'))
@@ -293,21 +326,62 @@ def relay(handler: BaseHTTPRequestHandler, path: str, body: bytes | None, mode_h
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    timeout = CLIENT_SOCKET_TIMEOUT_S  # a client that stalls mid request loses its connection instead of holding a thread
 
     def reply(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
+        if status >= 400:  # an unread request body must not be parsed as the next request
+            self.close_connection = True
+            self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(body)
 
+    def allowed_origin(self) -> bool:
+        """Only a local client that is not a web page: the Host names this server and there is no Origin."""
+        port = self.server.server_address[1]
+        host = (self.headers.get('Host') or '').strip().lower()
+        if host not in (f'127.0.0.1:{port}', f'localhost:{port}', f'[::1]:{port}'):
+            self.reply(403, {'error': {'code': 403, 'message': 'basalt vision relay: the Host header does not name this loopback server', 'type': 'relay'}})
+            return False
+        if self.headers.get('Origin') is not None:
+            self.reply(403, {'error': {'code': 403, 'message': 'basalt vision relay: requests sent by a web page are refused', 'type': 'relay'}})
+            return False
+        return True
+
+    def admitted(self, needs_json: bool) -> bool:
+        if not self.allowed_origin():
+            return False
+        if needs_json and (self.headers.get('Content-Type') or '').split(';')[0].strip().lower() != 'application/json':
+            self.reply(415, {'error': {'code': 415, 'message': 'basalt vision relay: the request must be application/json', 'type': 'relay'}})
+            return False
+        if not SLOTS.acquire(blocking=False):
+            self.reply(503, {'error': {'code': 503, 'message': 'basalt vision relay: too many requests at once', 'type': 'relay'}})
+            return False
+        return True
+
     def do_GET(self) -> None:
+        if self.admitted(False):
+            try:
+                self.get_models()
+            finally:
+                SLOTS.release()
+
+    def do_POST(self) -> None:
+        if self.admitted(True):
+            try:
+                self.post_chat()
+            finally:
+                SLOTS.release()
+
+    def get_models(self) -> None:
         if self.path.split('?')[0] != '/v1/models':
             return self.reply(404, {'error': {'code': 404, 'message': 'only /v1/models and /v1/chat/completions are served', 'type': 'relay'}})
         headers = {key: value for key, value in self.headers.items() if key.lower() in ('authorization', 'accept')}
         try:
-            with urllib.request.urlopen(upstream_request('/models', 'GET', None, headers), timeout=60) as response:
+            with OPENER.open(upstream_request('/models', 'GET', None, headers), timeout=60) as response:
                 rows = json.load(response)
         except urllib.error.HTTPError as error:
             return self.reply(502, {'error': {'code': 502, 'message': f'basalt vision relay: the upstream catalog answered {error.code} ({error.read(160).decode("utf-8", "replace")})', 'type': 'relay'}})
@@ -318,10 +392,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(502, {'error': {'code': 502, 'message': 'basalt vision relay: the upstream catalog has no data list', 'type': 'relay'}})
         return self.reply(200, {'object': 'list', 'data': vision_catalog(data)})
 
-    def do_POST(self) -> None:
+    def post_chat(self) -> None:
         if self.path.split('?')[0] != '/v1/chat/completions':
             return self.reply(404, {'error': {'code': 404, 'message': 'only /v1/models and /v1/chat/completions are served', 'type': 'relay'}})
-        length = int(self.headers.get('Content-Length') or 0)
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            length = 0
         if length <= 0 or length > BODY_MAX_BYTES:
             return self.reply(400, {'error': {'code': 400, 'message': 'basalt vision relay: the request body is empty or too large', 'type': 'relay'}})
         body = self.rfile.read(length)
@@ -344,7 +421,10 @@ def main() -> None:
     parser.add_argument('--port', type=int, default=int(os.environ.get('BASALT_VISION_PORT', DEFAULT_PORT)))
     parser.add_argument('--upstream', default=os.environ.get('BASALT_VISION_UPSTREAM', DEFAULT_UPSTREAM))
     args = parser.parse_args()
-    STATE['upstream'] = args.upstream
+    try:
+        STATE['upstream'] = validate_upstream(args.upstream)
+    except ValueError as error:
+        parser.error(str(error))
     engine = ocr_engine()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     log(f'listening on 127.0.0.1:{args.port}, upstream {args.upstream}, windows ocr={"yes" if engine else "no"}')

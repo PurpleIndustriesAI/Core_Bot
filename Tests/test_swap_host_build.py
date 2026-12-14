@@ -64,6 +64,13 @@ class SwapHostBuildTests(unittest.TestCase):
         self.assertFalse((resources / 'duckdb').exists())
         self.assertTrue((Path(json.loads(back.stdout)['Archived']) / 'duckdb/node_modules').is_dir())
 
+    def test_archive_root_defaults_to_an_archive_folder_beside_the_host_folder(self):
+        done = swap('-HostDir', quoted(self.host), '-Server', quoted(self.root / 'new/server'), '-Ui', quoted(self.root / 'new/ui'),
+                    '-Native', quoted(self.native), '-Commit', 'abcdef1')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        archived = Path(json.loads(done.stdout)['Archived'])
+        self.assertEqual(archived.parent.resolve(), (self.root / 'archive').resolve())
+
     def test_native_tree_without_the_sdk_is_refused_before_anything_moves(self):
         (self.native / 'node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs').unlink()
         refused = self.install(self.native)

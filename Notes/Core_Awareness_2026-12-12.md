@@ -117,7 +117,7 @@ An independent review found nothing critical. What it found and what was done:
 
 ## Not done, and why
 
-* **Core VM**: no Core VM is provisioned on the ThinkPad X1 Extreme and Command Core has no Core VM app yet. The report shows it as not configured with the next step. GitHub and local work do not depend on it.
+* **Core VM**: no Core VM is provisioned on the laptop and Command Core has no Core VM app yet. The report shows it as not configured with the next step. GitHub and local work do not depend on it.
 * **Command Core dashboard**: the report is an HTTP endpoint Command Core can read, but no Command Core page was built.
 * **Translations**: the panel's 85 strings are English only in 18 language packs (a declared exception in `settings-words.test.ts`). German has the two new server lines.
 * **Room turns** are not yet tracked by the task ledger; direct turns are.

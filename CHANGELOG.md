@@ -1,5 +1,15 @@
 # Change log
 
+## Unreleased
+
+Public repository privacy and security clean up. History before this commit still contains the details removed here.
+
+* Privacy clean up for the public repository: device models, a host name, a drive label and local drive paths are replaced by generic words or placeholders (`<DATA_ROOT>`, `<BUILD_ROOT>`, `<STAGE_ROOT>`) in `Notes/`, `Docs/`, `Bridge/`, `Native/Swap_Host_Build.ps1` and two patch comments. `Native/Swap_Host_Build.ps1` now defaults `-ArchiveRoot` to an `archive` folder beside the host folder. `Bridge/chatgpt_bridge_responder.py` has no built in drive label: set `CORE_BOT_BRIDGE_DRIVE_LABEL` (letters, digits, space, dot, underscore, hyphen) or pass `--root`.
+* `Native/Basalt_Vision_Relay.py` now refuses a request whose Host header does not name the loopback server (blocks DNS rebinding), any request that carries an Origin header (a web page), and a POST that is not `application/json`. It allows 8 requests at once, drops a client that stalls for 60 seconds, answers a garbled Content-Length with 400, does not follow upstream redirects (the Authorization header never leaves for another address, the redirect becomes a 502), ignores proxy settings in the environment, accepts only an `http` or `https` upstream, and caps decoded images at 50 million pixels so one small file cannot allocate gigabytes.
+* `Native/Deliver_Remote_Basalt_Key.py` creates the key file empty, sets its owner only ACL, and only then writes the key, so the key is never on disk with inherited access. A failed ACL step leaves no file behind. `end` (in `Runtime/basalt_remote.py`) now also removes `session.key.tmp` and `session.json.tmp`.
+* `Bridge/chatgpt_bridge_responder.py` rejects every message from the RAC link unless `--expect-fp` names the expected sender. Before, leaving it out accepted any paired sender. Messages stay data only.
+* Tests: `Tests/test_public_privacy.py` fails when a private name, device model, personal path or real looking email address appears in a text file, `Tests/test_basalt_vision_relay_http.py` runs the relay against a stub upstream, `Tests/test_key_and_bridge_hardening.py` and `Tests/test_bridge_drive_label.py` cover the key file, session end and responder, and `Tests/test_swap_host_build.py` covers the default archive root. 310 Python tests, 286 pass and 24 skipped on Windows with Python 3.12; the 23 Node logic tests pass.
+
 ## 0.6.0 (2026-12-12)
 
 First public pre release. It collects everything since 0.5.5: 34 commits across 11 and 12 December 2026. The sections below group the changes by area and say what changed, where, and how it was checked. Dated notes with the full evidence are in `Notes/`, and a plain language summary is in `Docs/release-notes-0.6.0.html`.

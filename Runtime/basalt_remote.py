@@ -205,14 +205,16 @@ def session(pin_path=None, session_path=None, listener=None):
 
 
 def end_session(session_path=None):
-    """Delete the per session key and session file. Safe to call twice."""
+    """Delete the per session key and session file and any temp leftovers. Safe to call twice."""
     p = local_only(session_path or folder() / 'session.json')
     try:
         row = load_remote_session(p)
         kf = local_only(row['key_file'])
     except (TrialError, OSError, ValueError, KeyError, TypeError):
         kf = None
-    for f in (kf, p):
+    # Also the fixed names in the session folder: a failed or interrupted start can leave a key or a temp file there.
+    leftovers = [p.parent / name for name in ('session.key', 'session.key.tmp', 'session.json.tmp')]
+    for f in (kf, p, *leftovers):
         if f is not None:
             try:
                 f.unlink()

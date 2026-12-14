@@ -1,4 +1,4 @@
-"""ChatGPT Bridge Responder for Grok Bot on MIKU.
+"""ChatGPT Bridge Responder for Grok Bot on the host.
 
 Watches the Orion link channel for messages that ChatGPT (through Command Core
 or Core Bot) sends to Grok Bot. Answers a small fixed set at once (ping,
@@ -91,8 +91,18 @@ CAPABILITIES = {
 }
 
 
-def find_drive(label="SleepyDrago"):
-    if os.name != "nt":
+LABEL_VARIABLE = "CORE_BOT_BRIDGE_DRIVE_LABEL"
+LABEL_RE = re.compile(r"[A-Za-z0-9 _.-]{1,32}")
+
+
+def find_drive(label=None):
+    """Find the drive whose volume label is `label` or the CORE_BOT_BRIDGE_DRIVE_LABEL variable.
+
+    No label is built in. A label that holds anything but letters, digits, space, dot, underscore
+    or hyphen is refused, because it is placed inside a PowerShell command.
+    """
+    label = label or os.environ.get(LABEL_VARIABLE, "")
+    if os.name != "nt" or not LABEL_RE.fullmatch(label):
         return None
     try:
         out = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
@@ -157,7 +167,9 @@ class Responder:
         try:
             env = json.loads(f.read_text(encoding="utf-8"))
             validate(env)
-            if source == "rac" and self.expect_fp and sender_fp != self.expect_fp:
+            if source == "rac" and not self.expect_fp:
+                raise Reject("no expected machine identity configured")
+            if source == "rac" and sender_fp != self.expect_fp:
                 raise Reject("wrong machine identity")
         except Reject as e:
             row = {"file_key": key, "status": "rejected", "reason": str(e)}
@@ -171,7 +183,7 @@ class Responder:
         if env["kind"] == "capabilities" or (env["kind"] == "request" and env["body"].strip().lower() == "capabilities"):
             out = self.reply(envelope("result", json.dumps(CAPABILITIES), env), source); action = "answered_capabilities"
         elif env["kind"] == "request" and PING.match(env["body"]) and not flags:
-            out = self.reply(envelope("result", "pong from Grok Bot ChatGPT Bridge Responder " + VERSION + " on MIKU", env), source)
+            out = self.reply(envelope("result", "pong from Grok Bot ChatGPT Bridge Responder " + VERSION + " on the host", env), source)
             action = "answered_ping"
         elif env["kind"] in ("request", "finding", "result", "artifact_ref"):
             item = {"received": int(time.time()), "source": source, "sender_fp": sender_fp, "flags": flags,
@@ -201,9 +213,9 @@ class Responder:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--root", help="Bridge folder. Default: <SleepyDrago>\\Grok Bot\\ChatGPT_Bridge")
+    ap.add_argument("--root", help="Bridge folder. Default: <bridge drive>\\Grok Bot\\ChatGPT_Bridge, found through the CORE_BOT_BRIDGE_DRIVE_LABEL variable")
     ap.add_argument("--rac-home", default=os.path.join(os.path.expanduser("~"), ".remote-access-crew"))
-    ap.add_argument("--expect-fp", default="", help="Expected RAC sender fingerprint (laptop)")
+    ap.add_argument("--expect-fp", default="", help="Expected RAC sender fingerprint. Required: without it every message from the RAC link is rejected")
     ap.add_argument("--rac-exe"); ap.add_argument("--peer")
     ap.add_argument("--send", action="store_true", help="Also send replies back over RAC (off by default)")
     ap.add_argument("--interval", type=int, default=30)
@@ -212,7 +224,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     root = a.root or (lambda d: os.path.join(d, "Grok Bot", "ChatGPT_Bridge") if d else None)(find_drive())
     if not root:
-        print("SleepyDrago drive not found; pass --root", file=sys.stderr); return 2
+        print("Bridge drive not found; pass --root or set CORE_BOT_BRIDGE_DRIVE_LABEL", file=sys.stderr); return 2
     r = Responder(root, a.rac_home, a.expect_fp, a.rac_exe, a.peer, a.send)
     if a.make_ping:
         now = int(time.time())

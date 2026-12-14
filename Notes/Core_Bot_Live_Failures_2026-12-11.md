@@ -1,10 +1,10 @@
 # Core Bot live failures, 11 December 2026: Basalt over RAC, context window, browser panel, image upload
 
-HTML twin: `Core_Bot_Live_Failures_2026-12-11.html`. Checked on Miku from 20:51 on 11 December to 01:40 on 12 December. Earlier browser work: `Browser_Reliability_2026-12-11.md`.
+HTML twin: `Core_Bot_Live_Failures_2026-12-11.html`. Checked on the host from 20:51 on 11 December to 01:40 on 12 December. Earlier browser work: `Browser_Reliability_2026-12-11.md`.
 
 ## Summary in plain words
 
-* **Basalt over RAC works now, but Core Bot overflowed its context window.** At 21:44 a Core Bot turn reached Basalt on the Purple Xtreme laptop (the laptop's Basalt log shows a 34,101 token prompt). Basalt refused it: the prompt (34,304 tokens) plus the reply it reserves (3,056) is more than the 32,768 token window the laptop starts it with. The thread had a long history from earlier Claude turns, and switching it to qwen4 resent all of it. Core Bot can shrink and resend a refused request, but it did not understand Basalt's wording, so the turn just failed. **Fixed in Core Bot**: it now reads Basalt's refusal, resends the turn with earlier history trimmed, and remembers the 32,768 window. **Recommended on the laptop**: start Basalt with a 65,536 token context and `--fit-max-tokens` (its own guide plans 65,536 and 114,688 after 32,768), because Core Bot's agent prompt with tools needs much of 32,768 by itself.
+* **Basalt over RAC works now, but Core Bot overflowed its context window.** At 21:44 a Core Bot turn reached Basalt on the remote laptop (the laptop's Basalt log shows a 34,101 token prompt). Basalt refused it: the prompt (34,304 tokens) plus the reply it reserves (3,056) is more than the 32,768 token window the laptop starts it with. The thread had a long history from earlier Claude turns, and switching it to qwen4 resent all of it. Core Bot can shrink and resend a refused request, but it did not understand Basalt's wording, so the turn just failed. **Fixed in Core Bot**: it now reads Basalt's refusal, resends the turn with earlier history trimmed, and remembers the 32,768 window. **Recommended on the laptop**: start Basalt with a 65,536 token context and `--fit-max-tokens` (its own guide plans 65,536 and 114,688 after 32,768), because Core Bot's agent prompt with tools needs much of 32,768 by itself.
 * **Now, 12 December: Basalt fits.** Since Core Bot restarted at 00:57 on 12 December, 20 qwen4 turns over Basalt completed with no errors, among them an image turn at 01:04 in the thread that overflowed and turns that grew to 47,848 tokens. Basalt on the laptop now reports a 102,400 token window, so they fit with room to spare. Before that, the same thread was refused 8 more times between 22:54 and 00:26 (prompts of 40,092 to 47,021 tokens against 32,768), and once at 00:39 because Basalt had been restarted without image input. Core Bot's trimmed resend (afe1a91) is live too, but nothing has been refused since, so it has only run against a fake Basalt server.
 * **The earlier "Basalt is unavailable over RAC"**: the laptop's RAC relay port (TCP 18443) at its old address does not answer, and it still did not at 22:00. Core Bot's Basalt engine now goes through Remote Access Crew on `127.0.0.1:48767` instead, and that path reaches the laptop.
 * **Browser panel stuck on "Opening the live browser..." and the "Still unable to connect" strip**: the Core Bot server stopped answering for long stretches. The build running then still had the slow PATH scan (frozen 11.0 s at 20:53:51 and 10.2 s at 20:55:33). Before that, the V: drive with all of Core Bot's data was detached from about 19:34 to 20:22. The fixed build went live at 21:24. Freezes from starting programs remain (sent to the session fixing that).
@@ -15,8 +15,8 @@ HTML twin: `Core_Bot_Live_Failures_2026-12-11.html`. Checked on Miku from 20:51 
 
 | Time | Event | Source |
 |---|---|---|
-| 18:34 | last image upload before the gap | `V:\Core_Bot_Trial_Data\attachments` file times |
-| about 19:34 | V: (VHDX on the USB exFAT SSD F:) drops; Core Bot's data goes with it | MIKU Bridge session, `attach.log` |
+| 18:34 | last image upload before the gap | `<DATA_ROOT>\Core_Bot_Trial_Data\attachments` file times |
+| about 19:34 | V: (VHDX on the USB exFAT SSD F:) drops; Core Bot's data goes with it | host Bridge session, `attach.log` |
 | 19:34:52 | Remote Access Crew starts (later serves Core Bot's Basalt engine on 48767) | process start time |
 | 19:37 | Brave restarts ("didn't shut down correctly"); the Core Bot window runs in Brave | Brave process start times |
 | 20:22 | V: attached again; Core Bot starts on the 15:47 build | `C:\ProgramData\PurpleIndustries\CoreBot\attach.log`, `server.log` |
@@ -24,7 +24,7 @@ HTML twin: `Core_Bot_Live_Failures_2026-12-11.html`. Checked on Miku from 20:51 
 | 20:55 | first uploads since 18:34 land (2.3 MB and 2.3 KB) | attachments folder |
 | 20:55:33 | server frozen 10.2 s: `candidatesFor > findCliCandidates > existsSync` | `perf-stalls.json` |
 | 21:16:51 | a restart by an unknown starter freezes 11 s at startup, then exits before serving | `server.log` |
-| 21:23:56 | new build live: PATH folder cache and input queue of 512 | MIKU Bridge session, launcher log, bundle check |
+| 21:23:56 | new build live: PATH folder cache and input queue of 512 | host Bridge session, launcher log, bundle check |
 | 21:29:26 | frozen 10.4 s, outside JavaScript | `perf-stalls.json` |
 | 21:30:26 | frozen 31.1 s: `reportedCliVersion > execFile > spawn` | `perf-stalls.json` |
 | 21:39:14 | frozen 10.2 s while a chat turn started | `perf-stalls.json` |
@@ -39,7 +39,7 @@ HTML twin: `Core_Bot_Live_Failures_2026-12-11.html`. Checked on Miku from 20:51 
 
 | Path | Address | State |
 |---|---|---|
-| Core Bot `Native/Basalt_ACP.py` to Miku's RAC connector | Miku `127.0.0.1:18080` | listening (connector restarted 21:28:45) |
+| Core Bot `Native/Basalt_ACP.py` to the host's RAC connector | the host `127.0.0.1:18080` | listening (connector restarted 21:28:45) |
 | RAC connector to the laptop's RAC AI relay | old laptop LAN address, TCP 18443, mutual TLS | **no answer** at 21:05 and at 22:00 (5 to 8 s timeouts) |
 | Core Bot's Basalt engine (`openai-compat`, model `qwen4-35b-a3b`) | `127.0.0.1:48767`, served by Remote Access Crew | **works**: the 21:44 turn reached the laptop |
 | Basalt on the laptop | laptop `127.0.0.1:8080`, Basalt 0.7.2, 1 slot, 32,768 context | answering (135.8 tok/s decode, 2,037 tok/s prefill) |

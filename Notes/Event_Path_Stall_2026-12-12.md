@@ -26,7 +26,7 @@ dev and in the session notes folder. The HTML twin has the charts.
 
 ## What the record shows
 
-Record `at 1797054248231` in `V:\Core_Bot_Trial_Data\perf-stalls.json` (05:44:08.231 UTC, 21:44:08 local): kind `js`,
+Record `at 1797054248231` in `<DATA_ROOT>\Core_Bot_Trial_Data\perf-stalls.json` (05:44:08.231 UTC, 21:44:08 local): kind `js`,
 blocked 10,080 ms, 2,104 MB available, not a process start. Own samples: `structuredClone` 4, `secretValuesFor`
 (chunk-3ZJWBVAS.js:3874) 3, `readAssignment` (index.js:2230) 2, anonymous index.js:15011 1, `now` 1: 11 in all.
 

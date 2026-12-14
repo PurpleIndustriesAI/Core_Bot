@@ -25,11 +25,11 @@ figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
 <body>
 <main>
 <h1>Core Bot live failures, 11 December 2026</h1>
-<div class="meta">Basalt over RAC · context window · browser panel · image upload · checked on Miku 11 Dec 20:51 to 12 Dec 01:40 · Markdown twin: <code>Core_Bot_Live_Failures_2026-12-11.md</code></div>
+<div class="meta">Basalt over RAC · context window · browser panel · image upload · checked on the host 11 Dec 20:51 to 12 Dec 01:40 · Markdown twin: <code>Core_Bot_Live_Failures_2026-12-11.md</code></div>
 
 <div class="summary">
 <ul>
-<li><b>Basalt over RAC works now, but Core Bot overflowed its context window.</b> At 21:44 a turn reached Basalt on the Purple Xtreme laptop, and Basalt refused it: the prompt (34,304 tokens) plus the reply it reserves (3,056) is more than the 32,768 token window the laptop starts it with. The thread had long Claude turns before it was switched to qwen4, and all of that history went along. <b>Fixed in Core Bot:</b> it now understands Basalt's refusal, resends the turn with earlier history trimmed, and remembers the window. <b>Recommended on the laptop:</b> start Basalt with a 65,536 token context and <code>--fit-max-tokens</code>.</li>
+<li><b>Basalt over RAC works now, but Core Bot overflowed its context window.</b> At 21:44 a turn reached Basalt on the remote laptop, and Basalt refused it: the prompt (34,304 tokens) plus the reply it reserves (3,056) is more than the 32,768 token window the laptop starts it with. The thread had long Claude turns before it was switched to qwen4, and all of that history went along. <b>Fixed in Core Bot:</b> it now understands Basalt's refusal, resends the turn with earlier history trimmed, and remembers the window. <b>Recommended on the laptop:</b> start Basalt with a 65,536 token context and <code>--fit-max-tokens</code>.</li>
 <li><b>Now, 12 December: Basalt fits.</b> Since Core Bot restarted at 00:57 on 12 December, 20 qwen4 turns over Basalt completed with no errors, among them an image turn at 01:04 in the thread that overflowed and turns that grew to 47,848 tokens. Basalt on the laptop now reports a 102,400 token window, so they fit with room to spare. Before that, the same thread was refused 8 more times between 22:54 and 00:26 (prompts of 40,092 to 47,021 tokens against 32,768), and once at 00:39 because Basalt had been restarted without image input. Core Bot's trimmed resend (afe1a91) is live too, but nothing has been refused since, so it has only run against a fake Basalt server.</li>
 <li><b>The earlier “Basalt is unavailable over RAC”:</b> the laptop's RAC relay at its old address still does not answer. Core Bot's Basalt engine now goes through Remote Access Crew, and that route works.</li>
 <li><b>Browser panel stuck on “Opening the live browser…”</b> and the <b>“Still unable to connect”</b> strip: the server stopped answering for long stretches (V: drive detached for about an hour, then 10 to 11 s PATH scan freezes on the old build). The fixed build went live at 21:24.</li>
@@ -72,10 +72,10 @@ figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
 
 <h2>Basalt over RAC: two routes</h2>
 <figure>
-<svg viewBox="0 0 980 230" role="img" aria-label="Two routes from Core Bot on Miku to Basalt on the laptop: through the RAC connector on port 18080 to the relay on 18443 at the old address, which does not answer; and through Remote Access Crew on port 48767, which reaches Basalt on the laptop">
+<svg viewBox="0 0 980 230" role="img" aria-label="Two routes from Core Bot on the host to Basalt on the laptop: through the RAC connector on port 18080 to the relay on 18443 at the old address, which does not answer; and through Remote Access Crew on port 48767, which reaches Basalt on the laptop">
   <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
   <rect x="10" y="85" width="170" height="60" rx="8" fill="var(--card)" stroke="var(--line)"/>
-  <text x="95" y="111" font-size="13" text-anchor="middle">Core Bot on Miku</text><text x="95" y="130" font-size="11" text-anchor="middle" fill="var(--muted)">qwen4-35b-a3b engine</text>
+  <text x="95" y="111" font-size="13" text-anchor="middle">Core Bot on the host</text><text x="95" y="130" font-size="11" text-anchor="middle" fill="var(--muted)">qwen4-35b-a3b engine</text>
   <rect x="260" y="20" width="200" height="56" rx="8" fill="var(--card)" stroke="var(--line)"/>
   <text x="360" y="44" font-size="13" text-anchor="middle">RAC connector</text><text x="360" y="62" font-size="11" text-anchor="middle" fill="var(--muted)">127.0.0.1:18080 (Basalt_ACP.py)</text>
   <rect x="540" y="20" width="200" height="56" rx="8" fill="var(--card)" stroke="var(--bad)" stroke-dasharray="5 4"/>
@@ -96,7 +96,7 @@ figcaption { color:var(--muted); font-size:.88rem; margin-top:4px; }
 
 <table>
 <tr><th>Path</th><th>Address</th><th>State</th></tr>
-<tr><td>Core Bot <code>Native/Basalt_ACP.py</code> to the RAC connector</td><td>Miku <code>127.0.0.1:18080</code></td><td class="good">listening (restarted 21:28:45)</td></tr>
+<tr><td>Core Bot <code>Native/Basalt_ACP.py</code> to the RAC connector</td><td>the host <code>127.0.0.1:18080</code></td><td class="good">listening (restarted 21:28:45)</td></tr>
 <tr><td>RAC connector to the laptop's RAC AI relay</td><td>old laptop LAN address, TCP 18443</td><td class="bad">no answer at 21:05 and 22:00</td></tr>
 <tr><td>Core Bot's Basalt engine (<code>openai-compat</code>, <code>qwen4-35b-a3b</code>)</td><td><code>127.0.0.1:48767</code>, Remote Access Crew</td><td class="good">works: the 21:44 turn reached the laptop</td></tr>
 <tr><td>Basalt on the laptop</td><td>laptop <code>127.0.0.1:8080</code>, Basalt 0.7.2, 1 slot</td><td class="good">answering, 135.8 tok/s decode, 2,037 tok/s prefill</td></tr>

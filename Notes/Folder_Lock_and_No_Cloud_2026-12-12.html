@@ -72,8 +72,8 @@
 </svg>
 <table>
   <tr><th>Folder</th><th>Here</th><th>Holds</th></tr>
-  <tr><td>Workspace</td><td><code>V:\Core_Bot_Trial_Data</code></td><td>bots, chats, memory, <code>credentials.bin</code> (3,000 subfolders)</td></tr>
-  <tr><td>Window profile</td><td><code>V:\Core_Bot_Windows_Profile</code></td><td>the app window's browser profile and cache (25 subfolders)</td></tr>
+  <tr><td>Workspace</td><td><code><DATA_ROOT>\Core_Bot_Trial_Data</code></td><td>bots, chats, memory, <code>credentials.bin</code> (3,000 subfolders)</td></tr>
+  <tr><td>Window profile</td><td><code><DATA_ROOT>\Core_Bot_Windows_Profile</code></td><td>the app window's browser profile and cache (25 subfolders)</td></tr>
   <tr><td>Program</td><td><code><build drive>\Build\Core_Bot_Windows_Host_Branded_20261212</code></td><td>the app itself (packaged builds only)</td></tr>
 </table>
 <p>No subfolder in the workspace or the profile blocks inheritance (0 of 3,000 and 0 of 25), so the lock reaches every file. All three folders hold only inherited entries today, so unlocking (a reset to inherited access) restores them exactly.</p>

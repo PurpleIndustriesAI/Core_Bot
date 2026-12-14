@@ -10,7 +10,7 @@ An installed web app has the browser client’s capabilities. The Screen panel i
 
 ## Providers and vision
 
-FreeChain uses its own chain link artwork in the model picker. The gateway on Miku uses the free OpenRouter route. Online inference requires an OpenRouter key configured in FreeChain.
+FreeChain uses its own chain link artwork in the model picker. The gateway on the host uses the free OpenRouter route. Online inference requires an OpenRouter key configured in FreeChain.
 
 Open **Settings → Devices → Basalt Vision** to see the methods the relay advertises. The model picker still offers their model choices for conversations.
 
@@ -47,7 +47,7 @@ node scripts/prepare-cua-win.mjs
 python Native/Stage_Windows_Host.py --source SOURCE --archive ELECTRON_ZIP --ui WEB_OUTPUT --server SERVER_OUTPUT --destination NEW_PACKAGE
 ```
 
-Start the package with the intended workspace and native profile directories. The local installation uses port 5199 on Miku. Use an NTFS workspace to support the lease that prevents concurrent server writes. Keep a private recovery copy of the workspace database and configuration before changing hosts.
+Start the package with the intended workspace and native profile directories. The local installation uses port 5199 on the host. Use an NTFS workspace to support the lease that prevents concurrent server writes. Keep a private recovery copy of the workspace database and configuration before changing hosts.
 
 ```powershell
 python Native/Launch.py --source SOURCE --data-dir WORKSPACE --windows-host CORE_BOT_EXE --windows-profile DESKTOP_PROFILE --port 5199
@@ -55,7 +55,7 @@ python Native/Launch.py --source SOURCE --data-dir WORKSPACE --windows-host CORE
 
 The staged package uses an unsigned, checksum verified Electron build. Keep the original upstream license notices with it. Use an owner approved signed distribution if Windows policy requires signatures. The normal Core Bot approval card handles terminal sign in.
 
-## Verified on Miku
+## Verified on the host
 
 The native renderer reported Windows and a ready embedded controller. The workspace reopened with the same 26 bot identities. Docket used Basalt over Remote Access Core and produced real tool results for GitHub CLI 2.103.2, PurpleIndustriesAI, and ten repository names in one result. AuthSentinel recorded a completed event for each operation. The local checks ran without GitHub Actions.
 

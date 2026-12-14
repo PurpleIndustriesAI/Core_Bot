@@ -15,11 +15,11 @@
   change under a live server. Close Core Bot first, then start it again from the Start menu afterwards.
 
 .EXAMPLE
-  .\Swap_Host_Build.ps1 -HostDir 'V:\Build\Core_Bot_Windows_Host_Branded_20261212' -Server 'V:\stage\dist-server' -Ui 'V:\stage\dist' -Commit 0123abc
+  .\Swap_Host_Build.ps1 -HostDir '<BUILD_ROOT>\Core_Bot_Windows_Host_Branded_20261212' -Server '<STAGE_ROOT>\dist-server' -Ui '<STAGE_ROOT>\dist' -Commit 0123abc
 .EXAMPLE
-  .\Swap_Host_Build.ps1 -HostDir 'V:\Build\Core_Bot_Windows_Host_Branded_20261212' -Server 'V:\stage\dist-server' -Ui 'V:\stage\dist' -Native 'V:\stage\dist-native\duckdb\win32-x64' -Commit 0123abc
+  .\Swap_Host_Build.ps1 -HostDir '<BUILD_ROOT>\Core_Bot_Windows_Host_Branded_20261212' -Server '<STAGE_ROOT>\dist-server' -Ui '<STAGE_ROOT>\dist' -Native '<STAGE_ROOT>\dist-native\duckdb\win32-x64' -Commit 0123abc
 .EXAMPLE
-  .\Swap_Host_Build.ps1 -HostDir 'V:\Build\Core_Bot_Windows_Host_Branded_20261212' -Rollback 'V:\Build\archive\host-swap-20261212-071500'
+  .\Swap_Host_Build.ps1 -HostDir '<BUILD_ROOT>\Core_Bot_Windows_Host_Branded_20261212' -Rollback '<BUILD_ROOT>\archive\host-swap-20261212-071500'
 #>
 [CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
@@ -30,9 +30,10 @@ param(
   [Parameter(ParameterSetName = 'Install')] [string] $Note = '',
   [Parameter(ParameterSetName = 'Install')] [string] $Native = '',
   [Parameter(ParameterSetName = 'Rollback', Mandatory)] [string] $Rollback,
-  [string] $ArchiveRoot = 'V:\Build\archive'
+  [string] $ArchiveRoot = ''
 )
 $ErrorActionPreference = 'Stop'
+if (-not $ArchiveRoot) { $ArchiveRoot = Join-Path (Split-Path -Parent $HostDir.TrimEnd('\', '/')) 'archive' }
 $resources = Join-Path $HostDir 'resources'
 foreach ($path in @($resources, (Join-Path $resources 'server'), (Join-Path $resources 'ui'))) {
   if (-not (Test-Path -LiteralPath $path -PathType Container)) { throw "Not a Core Bot host: $path is missing." }
